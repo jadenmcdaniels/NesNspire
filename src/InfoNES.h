@@ -70,6 +70,7 @@ extern BYTE SPRRAM[];
 
 /* To be set when SPRRAM or PPU_SP_Height is written */
 extern BYTE SprDirty;
+extern BYTE SprLatchWatch;   /* the mapper watches the sprites' pattern fetches ( MMC2, MMC4, 165 ) */
 
 #define SPR_Y    0
 #define SPR_CHR  1

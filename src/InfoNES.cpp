@@ -549,6 +549,7 @@ int InfoNES_Reset()
   // Set up a mapper initialization function
   MapperTable[ nIdx ].pMapperInit();
   SRAM_PLAIN = ( MapperSram == Map0_Sram );
+  SprLatchWatch = ( MapperPPU == Map9_PPU || MapperPPU == Map10_PPU || MapperPPU == Map165_PPU );
 
   /*-------------------------------------------------------------------*/
   /*  Reset CPU                                                        */
@@ -1053,23 +1054,40 @@ static BYTE SprBuf[ SPR_BLOCKS * 8 ] __attribute__((aligned(8)));
    [ 0 ] ). Made again from SPRRAM when it or the sprites' height has
    changed ( SprDirty ). */
 static uint32_t SprLine[ NES_DISP_HEIGHT ][ 2 ];
+/* The lines with a sprite whose pattern may be tile $FD or $FE ( InfoNES_SprFetch ) */
+static uint32_t SprLatchLine[ ( NES_DISP_HEIGHT + 31 ) / 32 ] __attribute__(( section( ".bss.nes_sprfetch" ) ));
 BYTE SprDirty;
 
-NES_HOT_IN( core ) static void InfoNES_SetupSprLines()
+/* bLatch: the lines with a sprite whose pattern may be tile $FD or $FE marked too ( SprLatchLine ) */
+static inline __attribute__((always_inline)) void InfoNES_SprLinesBody( const int bLatch )
 {
   int nHeight = PPU_SP_Height;
 
   InfoNES_MemorySet( SprLine, 0, sizeof SprLine );
+  if ( bLatch )
+    InfoNES_MemorySet( SprLatchLine, 0, sizeof SprLatchLine );
   for ( int nIdx = 0; nIdx < 64; ++nIdx )
   {
     int nY = SPRRAM[ ( nIdx << 2 ) + SPR_Y ] + 1;
     int nEnd = nY + nHeight;
     if ( nEnd > NES_DISP_HEIGHT ) nEnd = NES_DISP_HEIGHT;
     uint32_t dwBit = (uint32_t)1 << ( nIdx & 31 );
+    // a fetch of its pattern may be tile $FD or $FE ( 8x16: the pair $FC-$FD or $FE-$FF )
+    const unsigned nTile = SPRRAM[ ( nIdx << 2 ) + SPR_CHR ];
+    if ( bLatch && ( nHeight == 16 ? ( nTile & 0xfc ) == 0xfc : nTile - 0xfd < 2 ) )
+      for ( int nLine = nY; nLine < nEnd; ++nLine )
+        SprLatchLine[ nLine >> 5 ] |= (uint32_t)1 << ( nLine & 31 );
     for ( ; nY < nEnd; ++nY )
       SprLine[ nY ][ nIdx >> 5 ] |= dwBit;
   }
   SprDirty = 0;
+}
+
+/* ( the renderer's, which it inlines as before; for a mapper that watches the sprites' fetches,
+   InfoNES_SprFetch makes them first on every line, with the marks ) */
+NES_HOT_IN( core ) static void InfoNES_SetupSprLines()
+{
+  InfoNES_SprLinesBody( 0 );
 }
 
 /* A row of background tiles as it was last looked up: for each of the 33
@@ -1295,6 +1313,76 @@ NES_HOT_IN( latch ) static __attribute__((noinline)) void InfoNES_DrawBgLatch()
   InfoNES_DrawBg( 1, 0 );
 }
 
+/* The sprites' pattern fetches, for the mappers that watch them ( MMC2, MMC4 and mapper 165's latches ). The
+   PPU fetches the patterns of a line's first 8 sprites, in OAM order, at the end of the line before: after that
+   line's background and before this line's. A fetch of tile $FD or $FE moves a latch, so the sprites fetched
+   after it, and the background after them if it shares the table, come from the banks it switched to
+   ( Punch-Out!!'s "MIKE TYSON" title: the first of its sprites is tile $FD, the rest are in the other bank ).
+   Each sprite's row is kept as it was fetched ( SprChr ) for the drawing, which comes after the background. */
+/* ( these lie in a section of their own, after the file's other data, which keeps its places in the data
+   cache: NES_DATA_AT ) */
+#define SPR_FETCH_DATA __attribute__(( section( ".bss.nes_sprfetch" ) ))
+BYTE SprLatchWatch SPR_FETCH_DATA;   /* the mapper watches them ( set with the mapper, InfoNES_Reset ) */
+static const BYTE *SprChr[ 64 ] SPR_FETCH_DATA;
+static uint32_t SprChrHave[ 2 ] SPR_FETCH_DATA;
+
+/* A sprite's row of pixels on nScanline, and the PPU address of its pattern's high plane there */
+static inline __attribute__((always_inline)) const BYTE *InfoNES_SprRow( const BYTE *pSPRRAM, int nScanline,
+                                                                        int nHeight, unsigned *pnAddr )
+{
+  int nRow = nScanline - ( pSPRRAM[ SPR_Y ] + 1 );
+  if ( pSPRRAM[ SPR_ATTR ] & SPR_ATTR_V_FLIP )
+    nRow = nHeight - nRow - 1;
+
+  unsigned nTable, nTile;
+  if ( PPU_R0 & R0_SP_SIZE )
+  {
+    // Sprite size 8x16: the tile's bit 0 picks the table, the lower half is the next tile
+    nTable = ( pSPRRAM[ SPR_CHR ] & 1 ) << 2;
+    nTile = ( pSPRRAM[ SPR_CHR ] & 0xfe ) + ( nRow >> 3 );
+  }
+  else
+  {
+    // Sprite size 8x8
+    nTable = ( PPU_R0 & R0_SP_ADDR ) ? 4 : 0;
+    nTile = pSPRRAM[ SPR_CHR ];
+  }
+  *pnAddr = ( nTable << 10 ) + ( nTile << 4 ) + 8 + ( nRow & 7 );
+  return ChrBank[ nTable + ( nTile >> 6 ) ] + ( ( nTile & 63 ) << 6 ) + ( ( nRow & 7 ) << 3 );
+}
+
+/* 1 if the line's sprites were fetched here. They change nothing unless a sprite on the line may be tile $FD
+   or $FE, or the sprites share the background's table ( then its switches on this line come after their
+   fetches ): otherwise they are left to the drawing, as for any other mapper. */
+NES_HOT_IN( latch ) static __attribute__((noinline)) int InfoNES_SprFetch()
+{
+  const int nScanline = PPU_Scanline, nHeight = PPU_SP_Height;
+  int nFetched = 0;
+
+  if ( SprDirty )
+    InfoNES_SprLinesBody( 1 );
+  if ( !( PPU_R1 & ( R1_SHOW_SCR | R1_SHOW_SP ) ) )
+    return 0;
+  if ( !( ( SprLatchLine[ nScanline >> 5 ] >> ( nScanline & 31 ) ) & 1 ) && !( PPU_R0 & R0_SP_SIZE ) &&
+       !( PPU_R0 & R0_SP_ADDR ) != !( PPU_R0 & R0_BG_ADDR ) )
+    return 0;
+  SprChrHave[ 0 ] = SprChrHave[ 1 ] = 0;
+  for ( int nHalf = 0; nHalf < 2 && nFetched < 8; ++nHalf )
+  {
+    uint32_t dwSprs = SprLine[ nScanline ][ nHalf ];
+    for ( ; dwSprs && nFetched < 8; dwSprs &= dwSprs - 1, ++nFetched )
+    {
+      const int nBit = __builtin_ctz( dwSprs ), nIdx = ( nHalf << 5 ) + nBit;
+      unsigned nAddr;
+      SprChr[ nIdx ] = InfoNES_SprRow( SPRRAM + ( nIdx << 2 ), nScanline, nHeight, &nAddr );
+      SprChrHave[ nHalf ] |= (uint32_t)1 << nBit;
+      if ( ( ( nAddr >> 4 ) & 0xff ) - 0xfd < 2 )
+        MapperPPU( (WORD)nAddr );
+    }
+  }
+  return 1;
+}
+
 NES_HOT_IN( core ) void InfoNES_DrawLine()
 {
 /*
@@ -1303,6 +1391,9 @@ NES_HOT_IN( core ) void InfoNES_DrawLine()
  */
 
   BYTE *pLine = LineBuf + LINE_PAD;
+
+  // The sprites' fetches first, when the mapper watches them ( see InfoNES_SprFetch )
+  const int bSprFetch = __builtin_expect( SprLatchWatch, 0 ) ? InfoNES_SprFetch() : 0;
 
   /*-------------------------------------------------------------------*/
   /*  Render Background                                                */
@@ -1382,7 +1473,8 @@ NES_HOT_IN( core ) void InfoNES_DrawLine()
     while ( dwSprs )
     {
       int nBit = 31 - __builtin_clz( dwSprs );
-      const BYTE *pSPRRAM = SPRRAM + ( ( nHalf + nBit ) << 2 );
+      const int nIdx = nHalf + nBit;
+      const BYTE *pSPRRAM = SPRRAM + ( nIdx << 2 );
       int nY = pSPRRAM[ SPR_Y ] + 1;
 
       dwSprs &= ~( (uint32_t)1 << nBit );
@@ -1400,22 +1492,28 @@ NES_HOT_IN( core ) void InfoNES_DrawLine()
       ++nSprCnt;
       
       int nAttr = pSPRRAM[ SPR_ATTR ];
-      int nRow = nScanline - nY;
-      if ( nAttr & SPR_ATTR_V_FLIP )
-        nRow = nHeight - nRow - 1;
 
+      // its row as it was fetched ( InfoNES_SprFetch ), or from the banks in place ( InfoNES_SprRow's way )
       const BYTE *pbyChrData;
-      if ( PPU_R0 & R0_SP_SIZE )
-      {
-        // Sprite size 8x16: the tile's bit 0 picks the table, the lower half is the next tile
-        unsigned nTile = ( pSPRRAM[ SPR_CHR ] & 0xfe ) + ( nRow >> 3 );
-        pbyChrData = ChrBank[ ( ( pSPRRAM[ SPR_CHR ] & 1 ) << 2 ) + ( nTile >> 6 ) ] + ( ( nTile & 63 ) << 6 ) + ( ( nRow & 7 ) << 3 );
-      }
+      if ( __builtin_expect( bSprFetch, 0 ) && ( ( SprChrHave[ nIdx >> 5 ] >> ( nIdx & 31 ) ) & 1 ) )
+        pbyChrData = SprChr[ nIdx ];
       else
       {
-        // Sprite size 8x8
-        unsigned nTile = pSPRRAM[ SPR_CHR ];
-        pbyChrData = ChrBank[ ( ( PPU_R0 & R0_SP_ADDR ) ? 4 : 0 ) + ( nTile >> 6 ) ] + ( ( nTile & 63 ) << 6 ) + ( nRow << 3 );
+        int nRow = nScanline - nY;
+        if ( nAttr & SPR_ATTR_V_FLIP )
+          nRow = nHeight - nRow - 1;
+        if ( PPU_R0 & R0_SP_SIZE )
+        {
+          // Sprite size 8x16: the tile's bit 0 picks the table, the lower half is the next tile
+          unsigned nTile = ( pSPRRAM[ SPR_CHR ] & 0xfe ) + ( nRow >> 3 );
+          pbyChrData = ChrBank[ ( ( pSPRRAM[ SPR_CHR ] & 1 ) << 2 ) + ( nTile >> 6 ) ] + ( ( nTile & 63 ) << 6 ) + ( ( nRow & 7 ) << 3 );
+        }
+        else
+        {
+          // Sprite size 8x8
+          unsigned nTile = pSPRRAM[ SPR_CHR ];
+          pbyChrData = ChrBank[ ( ( PPU_R0 & R0_SP_ADDR ) ? 4 : 0 ) + ( nTile >> 6 ) ] + ( ( nTile & 63 ) << 6 ) + ( nRow << 3 );
+        }
       }
 
       nAttr ^= SPR_ATTR_PRI;
