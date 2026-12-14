@@ -19,11 +19,14 @@
  * The timer. The first SP804 at 0x900C0000. On the CX II its clock select (0x900C0080) is shared with the OS's
  * USB timer and is never written: the timer is taken only if the OS does not run it, else its count is followed,
  * and its speed is timed against the CPU clock read from the clock register (ndspire's "own" and "borrowed").
- * On an older CX it is set to the 32768 Hz crystal and checked against the real-time clock while the program runs
- * (PocketSNES tickrate.h): only the timer's own two bits of the select are written (gpSP's R11t: the word's other
- * half is the block's second timer's, which the OS's USB code times its waits by; the device layer lets that code
- * run), the whole word 0xA as nSDL does only if the timer does not count that way. Everything is put back at
- * exit: by the device layer's hand-back, the last thing the program does (plat_timer_hand_back), since its USB
+ * On an older CX, gpSP 2.0's search (nspire/nspire.c cx_timers): the first timer at the 32768 Hz crystal, then
+ * at the select the OS left; then, if the OS does not run them, the fast timer (0x90010000) as it is and at
+ * 32 kHz, and the second timer's other half (0x900D0020). Some CX CAS run none of the first block's (the one
+ * here: the fast timer, at the peripheral bus's clock). Only the timer's own two bits of the select are written
+ * (gpSP's R11t: the word's other half is the block's other timer's, which the OS's USB code times its waits by).
+ * The one that runs is timed against the CPU clock the clock register gives (a fast count divided down to near
+ * 32768), and checked against the real-time clock while the program runs (tickrate.h). Without any, the device
+ * layer starts no driver (no USB sound, controller, Bluetooth or drive). Everything is put back at exit: by the device layer's hand-back, the last thing the program does (plat_timer_hand_back), since its USB
  * shutdowns are timed by this clock.
  *
  * The wait. While a USB device wants the OS (dev/nspire_os.h nspire_os_wanted: a sound adapter's queue, a
@@ -50,10 +53,27 @@ extern "C" {
 #define RTC_SECONDS REG(0x90090000)
 #define TICK_HZ     32768u
 
-enum { TIMER_NONE, TIMER_OWN, TIMER_BORROWED, TIMER_CRYSTAL };
+enum { TIMER_NONE, TIMER_OWN, TIMER_BORROWED, TIMER_CX };
 static int timer_mode;
 static uint32_t saved_load, saved_control, saved_clock, raw_last, timer_rate;
-static int clock_whole, saved_raised;   /* an older CX: the whole select was written; the OS had the interrupt raised */
+static int saved_raised;   /* an older CX: the OS had the timer's raw interrupt raised */
+
+/* An older CX: the timer used (its block's registers at the same offsets as the first's), how it was found */
+#define TB(off)        REG(cx_base + (off))
+#define TB_SELECT      REG((cx_base & ~0xFFu) + 0x80)          /* the block's clock select: one word for both */
+#define TB_SHIFT       ((cx_base & 0x20u) ? 2u : 0u)           /* this timer's field: bits 1:0, or 3:2 at +0x20 */
+#define KEEP_CLOCK     0xFFFFFFFFu
+#define CX_CLOCK_NOW   REG(0x900B0024)
+struct cx_timer { uint32_t base, field; int if_idle; const char *name; };
+static const cx_timer cx_timers[] = {
+    { 0x900C0000u, 2, 0, "first timer" },   /* field 2: Hackspire's 32 kHz */
+    { 0x900C0000u, KEEP_CLOCK, 0, "first timer" },
+    { 0x90010000u, KEEP_CLOCK, 1, "fast timer" },
+    { 0x90010000u, 2, 1, "fast timer" },
+    { 0x900D0020u, KEEP_CLOCK, 1, "second timer's other half" },
+};
+static uint32_t cx_base = 0x900C0000u, cx_field = KEEP_CLOCK, cx_prescale, cx_hz;
+static char cx_tried[200];
 static uint64_t scale32;        /* 32.32: ticks a count (ptimer.h) */
 static uint32_t ticks_acc, frac_acc, fallback_ticks;
 static uint32_t cpu_mhz;
@@ -62,7 +82,88 @@ static uint32_t read_cpu_mhz(void)
 {
     /* the CX II: 12 MHz x bits 24-29 of 0x90140030 (x33 = 396; x24 = 288 on USB power). Read only. */
     if (is_cx2) return ((REG(0x90140030) >> 24) & 0x3F) * 12;
+    /* an older CX: its clock word (tickrate.h cx_cpu_mhz; 132 MHz as the OS has it) */
+    if (!is_classic) return cx_cpu_mhz(CX_CLOCK_NOW);
     return 0;
+}
+
+static uint32_t irqs_off(void)
+{
+    uint32_t old, off;
+    __asm__ volatile ("mrs %0, cpsr\n\torr %1, %0, #0xC0\n\tmsr cpsr_c, %1" : "=r" (old), "=r" (off) : : "memory");
+    return old;
+}
+static void irqs_restore(uint32_t old) { __asm__ volatile ("msr cpsr_c, %0" : : "r" (old) : "memory"); }
+
+/* an older CX: the timer at cx_base free running from its top, 32-bit, no interrupt, divided by cx_prescale */
+static void cx_run(void)
+{
+    TB(0x08) = 0;
+    TB(0x00) = 0xFFFFFFFFu;
+    TB(0x08) = 0x82 | cx_prescale;
+}
+
+/* its own field of the select as the OS had it (the other timer's bits as they are now) */
+static void cx_put_back(void)
+{
+    TB(0x08) = 0;
+    if (!saved_raised) TB(0x0C) = 1;   /* its raw interrupt, unless the OS had it raised (gpSP QUIT6) */
+    if (cx_field != KEEP_CLOCK) {
+        uint32_t now = TB_SELECT, back = (now & ~(3u << TB_SHIFT)) | (saved_clock & (3u << TB_SHIFT));
+        if (back != now) TB_SELECT = back;
+    }
+    TB(0x00) = saved_load;
+    TB(0x08) = saved_control;
+}
+
+/* gpSP's timer_try: 1 if the timer moves (then it is the one used), else it is put back */
+static int cx_try(const cx_timer *t)
+{
+    size_t n = strlen(cx_tried);
+    cx_base = t->base;
+    cx_field = t->field;
+    uint32_t control = TB(0x08);
+    if (t->if_idle && (control & 0x80)) {
+        snprintf(cx_tried + n, sizeof cx_tried - n, "%s%s: the OS runs it", n ? "; " : "", t->name);
+        return 0;
+    }
+    saved_load = TB(0x00);
+    saved_control = control;
+    saved_clock = TB_SELECT;
+    saved_raised = (TB(0x10) & 1) != 0;
+    TB(0x08) = 0;
+    if (t->field != KEEP_CLOCK) {
+        uint32_t want = (saved_clock & ~(3u << TB_SHIFT)) | (t->field << TB_SHIFT);
+        if (want != saved_clock) TB_SELECT = want;
+    }
+    cx_prescale = 0;
+    cx_run();
+    /* 40000 reads take 5 to 20 ms: a 32 kHz timer moves a hundred times or more */
+    uint32_t first = TB(0x04);
+    for (int i = 0; i < 40000; i++)
+        if (TB(0x04) != first) {
+            snprintf(cx_tried + n, sizeof cx_tried - n, "%s%s%s: runs", n ? "; " : "", t->name,
+                     t->field == KEEP_CLOCK ? "" : " at 32 kHz");
+            return 1;
+        }
+    cx_put_back();
+    snprintf(cx_tried + n, sizeof cx_tried - n, "%s%s%s: doesn't run", n ? "; " : "", t->name,
+             t->field == KEEP_CLOCK ? "" : " at 32 kHz");
+    return 0;
+}
+
+/* the running timer's speed against the CPU clock: 0.2 s of a loop of 4 cycles a turn (SUBS 1, a taken branch 3,
+ * from the instruction cache) at the clock the clock word gives; 0 if not known (gpSP nspire_cx_timer_hz) */
+static uint32_t cx_time_it(void)
+{
+    if (!cpu_mhz) return 0;
+    uint32_t loops = cpu_mhz * 50000, cpsr = irqs_off();
+    uint32_t start = ~TB(0x04);
+    __asm__ volatile ("1: subs %0, %0, #1\n\tbne 1b" : "+r" (loops) : : "cc");
+    uint32_t ticks = ~TB(0x04) - start;
+    irqs_restore(cpsr);
+    /* any speed but at the first timer's 32 kHz select (gpSP's rule; the select the OS left: not known either) */
+    return cx_timer_rate(ticks * 5, cx_base != 0x900C0000u || cx_field == KEEP_CLOCK);
 }
 
 static void timer_init(void)
@@ -97,31 +198,25 @@ static void timer_init(void)
         raw_last = T(0x04);
         return;
     }
-    /* an older CX: free running from the 32768 Hz crystal */
-    saved_clock = T(0x80);
-    saved_raised = (T(0x10) & 1) != 0;
-    int moves = 0;
-    for (int whole = 0; whole < 2 && !moves; whole++) {
-        uint32_t select = whole ? 0xAu : (saved_clock & ~3u) | 2u;   /* this timer's field: bits 1:0 */
-        T(0x08) = 0;
-        if (T(0x80) != select) T(0x80) = select;
-        clock_whole = whole;
-        T(0x00) = 0xFFFFFFFFu;
-        T(0x08) = 0x82;
-        /* at 32 kHz it moves dozens of times during this loop */
-        uint32_t first = T(0x04);
-        for (int i = 0; i < 400000 && !moves; i++) moves = T(0x04) != first;
-    }
-    if (!moves) {
-        T(0x08) = 0;
-        T(0x80) = saved_clock;
-        if (!saved_raised) T(0x0C) = 1;
-        T(0x00) = saved_load;
-        T(0x08) = saved_control;
+    /* an older CX: gpSP's search */
+    cx_tried[0] = 0;
+    int found = 0;
+    for (unsigned i = 0; i < sizeof cx_timers / sizeof cx_timers[0] && !found; i++) found = cx_try(&cx_timers[i]);
+    if (!found) {
+        cx_base = 0x900C0000u;   /* (for the logs) */
+        cx_field = KEEP_CLOCK;
         return;
     }
     tick_rate_start(TICK_HZ);
-    timer_mode = TIMER_CRYSTAL;
+    timer_mode = TIMER_CX;
+    cx_hz = cx_time_it();
+    if (cx_hz > 16 * TICK_HZ) {   /* a fast count divided down to near 32768: the real-time clock check times it too */
+        cx_prescale = cx_hz > 256 * TICK_HZ ? 8 : 4;
+        cx_run();
+        cx_hz = cx_time_it();
+    }
+    if (cx_base == 0x90010000u) cx_hz = cx_fast_timer_hz(cx_hz, cx_apb_hz(CX_CLOCK_NOW), cx_prescale);
+    tick_rate_assume(~TB(0x04), cx_hz);
 }
 
 uint32_t plat_ticks(void)
@@ -131,8 +226,8 @@ uint32_t plat_ticks(void)
     case TIMER_BORROWED:
         return ptimer_follow(T(0x04), &raw_last, timer_mode == TIMER_BORROWED && (saved_control & SP804_PERIODIC),
                              saved_load, scale32, &frac_acc, &ticks_acc);
-    case TIMER_CRYSTAL:
-        return tick_rate_ticks(~T(0x04), tick_rate_checked() ? 0 : RTC_SECONDS);
+    case TIMER_CX:
+        return tick_rate_ticks(~TB(0x04), tick_rate_checked() ? 0 : RTC_SECONDS);
     }
     return fallback_ticks;
 }
@@ -145,14 +240,8 @@ static void timer_restore(void)
         T(0x0C) = 1;   /* clear its raw interrupt */
         T(0x00) = saved_load;
         T(0x08) = saved_control;
-    } else if (timer_mode == TIMER_CRYSTAL) {
-        T(0x08) = 0;
-        /* the select: this timer's field as the OS had it, the rest as it is now (the whole word after 0xA) */
-        uint32_t now = T(0x80), back = clock_whole ? saved_clock : (now & ~3u) | (saved_clock & 3u);
-        if (back != now) T(0x80) = back;
-        if (!saved_raised) T(0x0C) = 1;   /* its raw interrupt, unless the OS had it raised (gpSP QUIT6) */
-        T(0x00) = saved_load;
-        T(0x08) = saved_control;
+    } else if (timer_mode == TIMER_CX) {
+        cx_put_back();
     }
     timer_mode = TIMER_NONE;
 }
@@ -164,21 +253,26 @@ uint32_t plat_rtc_seconds(void) { return RTC_SECONDS; }
 void plat_timer_text(char *text, unsigned size)
 {
     static const char *const kind[] = { "none (the ticks move by waiting)", "own (the OS did not run it)",
-                                        "borrowed (the OS's count followed, nothing written)",
-                                        "the 32768 Hz crystal" };
-    snprintf(text, size, "timer 900C0000: %s; at start load %08lx control %08lx select %08lx%s; CPU %lu MHz",
-             kind[timer_mode], (unsigned long) saved_load, (unsigned long) saved_control, (unsigned long) saved_clock,
-             timer_mode == TIMER_CRYSTAL ? (clock_whole ? ", select written whole (0xA)" : ", select: own field only")
-                                         : ", select never written", (unsigned long) cpu_mhz);
+                                        "borrowed (the OS's count followed, nothing written)", "an older CX's" };
+    if (is_cx2) {
+        snprintf(text, size, "timer 900C0000: %s; at start load %08lx control %08lx; CPU %lu MHz", kind[timer_mode],
+                 (unsigned long) saved_load, (unsigned long) saved_control, (unsigned long) cpu_mhz);
+        return;
+    }
+    snprintf(text, size, "timer %08lx: %s (%s), %lu a second%s; at start load %08lx control %08lx select %08lx; "
+             "CPU %lu MHz", (unsigned long) cx_base, kind[timer_mode], cx_tried, (unsigned long) cx_hz,
+             cx_prescale == 8 ? " (by 256)" : cx_prescale == 4 ? " (by 16)" : "", (unsigned long) saved_load,
+             (unsigned long) saved_control, (unsigned long) saved_clock, (unsigned long) cpu_mhz);
 }
 
 void plat_timer_words(uint32_t w[6])
 {
-    w[0] = T(0x00);
-    w[1] = T(0x04);
-    w[2] = T(0x08);
-    w[3] = T(0x80);
-    w[4] = T(0x10);
+    uint32_t base = is_cx2 ? 0x900C0000u : cx_base;
+    w[0] = REG(base + 0x00);
+    w[1] = REG(base + 0x04);
+    w[2] = REG(base + 0x08);
+    w[3] = REG((base & ~0xFFu) + 0x80);
+    w[4] = REG(base + 0x10);
     w[5] = (uint32_t) timer_mode;
 }
 uint32_t plat_cpu_mhz(void) { return cpu_mhz; }

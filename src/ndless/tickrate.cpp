@@ -23,6 +23,13 @@ static uint32_t stretch_hz;  /* the last stretch's speed, for the next to agree 
 /* Once corrected: ticks = base_ticks + (raw - base_raw) * scale / 65536. */
 static uint32_t base_raw, base_ticks, scale;
 
+static uint32_t mapped(uint32_t raw)
+{
+    if (!corrected)
+        return raw;
+    return base_ticks + (uint32_t) (((uint64_t) (raw - base_raw) * scale) >> 16);
+}
+
 void tick_rate_start(uint32_t hz)
 {
     meant_hz = hz;
@@ -32,18 +39,31 @@ void tick_rate_start(uint32_t hz)
     stretch_hz = 0;
 }
 
+/* From 'raw' on, ticks at 'hz' raw counts a second; they carry on from where they are (no jump) */
+static void rescale(uint32_t raw, uint32_t hz)
+{
+    uint32_t ticks = mapped(raw);
+    uint32_t off = hz > meant_hz ? hz - meant_hz : meant_hz - hz;
+    if (!corrected && (uint64_t) off * 100 <= (uint64_t) meant_hz * OFF_PERCENT)
+        return;   /* the readings as they are */
+    corrected = 1;
+    base_raw = raw;
+    base_ticks = ticks;
+    scale = (uint64_t) off * 100 <= (uint64_t) meant_hz * OFF_PERCENT ? 1u << 16
+                                                                       : (uint32_t) (((uint64_t) meant_hz << 16) / hz);
+}
+
 static void decide(uint32_t raw, uint32_t hz)
 {
     checked = 1;
     measured_hz = hz;
-    uint32_t off = hz > meant_hz ? hz - meant_hz : meant_hz - hz;
-    if ((uint64_t) off * 100 > (uint64_t) meant_hz * OFF_PERCENT)
-    {
-        corrected = 1;
-        scale = (uint32_t) (((uint64_t) meant_hz << 16) / hz);
-        base_raw = raw;
-        base_ticks = raw;   /* the ticks until now were the readings themselves */
-    }
+    rescale(raw, hz);
+}
+
+void tick_rate_assume(uint32_t raw, uint32_t hz)
+{
+    if (hz)
+        rescale(raw, hz);
 }
 
 static void edge(uint32_t raw, const struct Edge *e)
@@ -104,7 +124,7 @@ uint32_t tick_rate_ticks(uint32_t raw, uint32_t seconds)
         return raw;
 
     uint32_t since = raw - base_raw;
-    uint32_t ticks = base_ticks + (uint32_t) (((uint64_t) since * scale) >> 16);
+    uint32_t ticks = mapped(raw);
     if (since >= 0x40000000u)
     {
         base_raw = raw;
@@ -129,4 +149,41 @@ void tick_rate_report(char *text, size_t size)
     else
         snprintf(text, size, "timer: %lu ticks/s (%lu by the real-time clock)", (unsigned long) meant_hz,
                  (unsigned long) measured_hz);
+}
+
+/* ---- An older CX's timers: see tickrate.h ---- */
+
+#define CX_BUS_MAX_MHZ 66
+
+uint32_t cx_cpu_mhz(uint32_t v)
+{
+    uint32_t base = (v & 0x100) ? 48 : 6 * ((v >> 15) & 0x3F);
+    uint32_t ratio = ((v >> 1) & 0x7F) * ((v >> 21) & 3);
+    uint32_t mhz = ratio ? base / ratio : 0;
+    uint32_t bus = mhz / (((v >> 12) & 7) + 1);
+    return (v & 0x100) || mhz < 60 || mhz > 300 || !bus || bus > CX_BUS_MAX_MHZ ? 0 : mhz;
+}
+
+uint32_t cx_apb_hz(uint32_t v)
+{
+    uint32_t mhz = cx_cpu_mhz(v);
+    return mhz ? mhz / (((v >> 12) & 7) + 1) * 1000000u / 2 : 0;
+}
+
+uint32_t cx_timer_rate(uint32_t hz, int any_rate)
+{
+    if (any_rate)
+        return hz >= 1000 && hz <= 100000000 ? hz : 0;
+    for (uint32_t rate = 2048; rate <= 131072; rate *= 2)
+        if ((uint64_t) hz * 100 >= (uint64_t) rate * 97 && (uint64_t) hz * 100 <= (uint64_t) rate * 103)
+            return hz;
+    return 0;
+}
+
+uint32_t cx_fast_timer_hz(uint32_t measured, uint32_t apb_hz, uint32_t prescale)
+{
+    if (!apb_hz)
+        return measured;
+    uint32_t want = apb_hz / (prescale == 8 ? 256 : prescale == 4 ? 16 : 1);
+    return measured && measured < want * 2 && measured * 2 > want ? want : measured;
 }

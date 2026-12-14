@@ -26,10 +26,32 @@ void tick_rate_start(uint32_t hz);
  * ticks carry on from where they were, without a jump. */
 uint32_t tick_rate_ticks(uint32_t raw, uint32_t seconds);
 
+/* The timer's speed found some other way (an older CX's CPU clock), at the reading 'raw': the ticks carry on from
+ * where they are, corrected if 'hz' is more than 5% off, as they are if not (0: nothing known, nothing changes).
+ * The real-time clock check carries on and has the last word. (gpSP nspire_tickrate.h.) */
+void tick_rate_assume(uint32_t raw, uint32_t hz);
+
 /* Done checking (no more need for the real-time clock). */
 int tick_rate_checked(void);
 
 /* A line about it for the speed test results. */
 void tick_rate_report(char *text, size_t size);
+
+/* ---- An older CX's timers (gpSP 2.0 nspire/nspire.c, nspire_clock.c) ----
+ *
+ * Its clock word (0x900B0024, the setting in use), as Linux's clk-nspire.c reads it: the CPU's MHz and the
+ * peripheral bus's (APB) Hz, 0 if the word is not one of an older CX at 60-300 MHz with the bus at most 66 MHz. */
+uint32_t cx_cpu_mhz(uint32_t clock_word);
+uint32_t cx_apb_hz(uint32_t clock_word);
+
+/* A timer's speed timed against the CPU ('hz'): the first timer's 32 kHz selects give the crystal divided by a
+ * power of two (2048-131072 a second, to 3%); another timer's clock is not known (the fast timer's may be the
+ * bus's): any speed from 1 kHz to 100 MHz. 0: not taken. */
+uint32_t cx_timer_rate(uint32_t hz, int any_rate);
+
+/* The fast timer (0x90010000) counts the bus's clock divided by its prescale (control bits 2-3: 0, 4 = by 16,
+ * 8 = by 256): that, exactly, if the timing against the CPU is within a factor of two of it (gpSP's log on the
+ * CX CAS: 116948 a second by the real-time clock; the CPU's timing found 85955; 30 MHz / 256 = 117187). */
+uint32_t cx_fast_timer_hz(uint32_t measured, uint32_t apb_hz, uint32_t prescale);
 
 #endif
