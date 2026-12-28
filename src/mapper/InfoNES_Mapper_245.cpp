@@ -130,6 +130,7 @@ void Map245_Write( WORD wAddr, BYTE byData )
   case	0xE000:
     Map245_Reg[6] = byData;
     Map245_IRQ_Enable = 0;
+    IRQ_ACK;
     Map245_IRQ_Request = 0;
     break;
   case	0xE001:

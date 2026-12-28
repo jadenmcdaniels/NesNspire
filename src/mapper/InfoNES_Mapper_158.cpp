@@ -150,6 +150,7 @@ void Map158_Write( WORD wAddr, BYTE byData )
 
     case 0xe000:
       Map158_IRQ_Enable = 0;
+      IRQ_ACK;
       Map158_IRQ_Request = 0;
       break;
 

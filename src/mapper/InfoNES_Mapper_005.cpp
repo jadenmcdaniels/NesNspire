@@ -120,6 +120,7 @@ BYTE Map5_ReadApu( WORD wAddr )
       /* Bit 7: IRQ pending ( reading acknowledges it ), bit 6: in frame */
       byRet = Map5_IRQ_Status;
       Map5_IRQ_Status &= ~0x80;
+      IRQ_ACK;
       break;
 
     case 0x5205:
@@ -266,6 +267,8 @@ void Map5_Apu( WORD wAddr, BYTE byData )
       if ( Map5_IRQ_Enable && ( Map5_IRQ_Status & 0x80 ) )
       {
         IRQ_REQ;
+      } else {
+        IRQ_ACK;
       }
       break;
 

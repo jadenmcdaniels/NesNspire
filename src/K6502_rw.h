@@ -361,10 +361,18 @@ static inline void K6502_Write( WORD wAddr, BYTE byData )
             else
             if ( addr < 0x3f00 )  /* 0x2000 - 0x3eff */
             {
-              // Name Table and mirror
+              // Name Table and mirror. ( Not into the pattern ROM, which some
+              // boards put in place as name tables, and nothing for $2Fxx's
+              // mirror: the palette is there, not name table memory. )
+              BYTE *pbyPage = PPUBANK[ addr >> 10 ];
               ++BgGen;
-              PPUBANK[   addr            >> 10 ][ addr & 0x3ff ] = byData;
-              PPUBANK[ ( addr ^ 0x1000 ) >> 10 ][ addr & 0x3ff ] = byData;
+              if ( (uintptr_t)pbyPage - (uintptr_t)VROM >= (uintptr_t)NesHeader.byVRomSize * 0x2000 )
+                pbyPage[ addr & 0x3ff ] = byData;
+              addr ^= 0x1000;
+              pbyPage = PPUBANK[ addr >> 10 ];
+              if ( addr < 0x3f00 &&
+                   (uintptr_t)pbyPage - (uintptr_t)VROM >= (uintptr_t)NesHeader.byVRomSize * 0x2000 )
+                pbyPage[ addr & 0x3ff ] = byData;
             }
             else
             if ( !( addr & 0xf ) )  /* 0x3f00 or 0x3f10 */
@@ -437,7 +445,7 @@ static inline void K6502_Write( WORD wAddr, BYTE byData )
               break;
 
             case 0x3:  /* SRAM */
-              InfoNES_MemoryCopy( SPRRAM, &SRAM[ ( (WORD)byData << 8 ) & 0x1fff ], SPRRAM_SIZE );
+              InfoNES_MemoryCopy( SPRRAM, &SRAMBANK[ ( (WORD)byData << 8 ) & 0x1fff ], SPRRAM_SIZE );
               break;
 
             case 0x4:  /* ROM BANK 0 */

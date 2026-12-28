@@ -217,6 +217,7 @@ MAP_FAST void Map4_Write( WORD wAddr, BYTE byData )
     case 0xe000:
       Map4_Regs[ 6 ] = byData;
       Map4_IRQ_Enable = 0;
+      IRQ_ACK;
 			Map4_IRQ_Request = 0;
       break;
 

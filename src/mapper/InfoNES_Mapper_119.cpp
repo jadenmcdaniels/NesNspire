@@ -161,6 +161,7 @@ void Map119_Write( WORD wAddr, BYTE byData )
   case	0xE000:
     Map119_Reg[6] = byData;
     Map119_IRQ_Enable = 0;
+    IRQ_ACK;
     Map119_IRQ_Counter = Map119_IRQ_Latch;
     break;
   case	0xE001:

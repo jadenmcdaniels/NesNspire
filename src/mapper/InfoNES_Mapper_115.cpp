@@ -164,6 +164,7 @@ void Map115_Write( WORD wAddr, BYTE byData )
   case	0xE000:
     Map115_Reg[6] = byData;
     Map115_IRQ_Enable = 0;
+    IRQ_ACK;
     break;
   case	0xE001:
     Map115_Reg[7] = byData;

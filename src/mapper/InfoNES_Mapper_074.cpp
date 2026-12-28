@@ -220,6 +220,7 @@ void Map74_Write( WORD wAddr, BYTE byData )
     case 0xe000:
       Map74_Regs[ 6 ] = byData;
       Map74_IRQ_Enable = 0;
+      IRQ_ACK;
 			Map74_IRQ_Request = 0;
       break;
 

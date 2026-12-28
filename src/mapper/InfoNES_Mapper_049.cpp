@@ -186,6 +186,7 @@ void Map49_Write( WORD wAddr, BYTE byData )
 
     case 0xe000:
       Map49_IRQ_Enable = 0;
+      IRQ_ACK;
       break;
 
     case 0xe001:

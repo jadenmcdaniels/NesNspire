@@ -54,6 +54,12 @@ typedef unsigned char  BYTE;
 // IRQ Request
 #define IRQ_REQ  IRQ_State = 0;
 
+// A mapper's IRQ is acknowledged or switched off: a request that was not
+// served yet ( the program is still in its handler, or has interrupts off )
+// is taken back, or it would come once more at the next RTI or CLI. A frame
+// IRQ of the sound chip that waits on the same pin stays.
+#define IRQ_ACK  do { if ( !( APU_Reg[ 0x15 ] & 0x40 ) ) IRQ_State = IRQ_Wiring; } while ( 0 )
+
 // Emulator Operation
 void K6502_Init();
 void K6502_Reset();

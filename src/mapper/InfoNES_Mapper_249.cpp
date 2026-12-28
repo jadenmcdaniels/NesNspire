@@ -270,6 +270,7 @@ void Map249_Write( WORD wAddr, BYTE byData )
   case    0xE800:
     Map249_Reg[6] = byData;
     Map249_IRQ_Enable = 0;
+    IRQ_ACK;
     Map249_IRQ_Request = 0;
     break;
   case	  0xE001:

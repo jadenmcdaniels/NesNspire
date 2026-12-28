@@ -151,6 +151,7 @@ void Map189_Write( WORD wAddr, BYTE byData )
 
     case 0xE000:
       Map189_IRQ_Enable = 0;
+      IRQ_ACK;
       break;
 
     case 0xE001:

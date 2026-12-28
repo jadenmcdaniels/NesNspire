@@ -210,6 +210,7 @@ void Map44_Write( WORD wAddr, BYTE byData )
     case 0xe000:
       Map44_Regs[ 6 ] = byData;
       Map44_IRQ_Enable = 0;
+      IRQ_ACK;
       break;
 
     case 0xe001:

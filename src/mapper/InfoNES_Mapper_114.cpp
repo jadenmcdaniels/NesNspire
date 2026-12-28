@@ -249,6 +249,7 @@ void Map114_Write( WORD wAddr, BYTE byData )
     case 0xe000:
       Map114_Regs[ 6 ] = byData;
       Map114_IRQ_Enable = 0;
+      IRQ_ACK;
       break;
 
     case 0xe001:

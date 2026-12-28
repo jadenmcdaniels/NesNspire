@@ -199,6 +199,7 @@ void Map118_Write( WORD wAddr, BYTE byData )
     case 0xe000:
       Map118_Regs[ 6 ] = byData;
       Map118_IRQ_Enable = 0;
+      IRQ_ACK;
       break;
 
     case 0xe001:
