@@ -108,6 +108,17 @@ check "a load that fails: said, and back on the state" \
     "host load 3;shot message_cant_load dialog:0;at saves:2;result RESUME;$D" \
     "${GAME[@]}" --fail load menu "right right enter shot:message_cant_load enter ? esc"
 
+# ---- SAVES: a save of NesNspire 1.1 (a slot past the nine, read-only): loaded, never written over or deleted
+check "a 1.1 save: last, named, loads" "shot saves_v11 saves:2;host load 9;result LOADED;$D" \
+    "${NEW[@]}" --slots 10 --read-only 10 menu "right right shot:saves_v11 enter"
+check "S, D and del on it do nothing but say so" \
+    "shot saves_v11_only_loads saves:2;at saves:2;at saves:2;result RESUME;$D" \
+    "${NEW[@]}" --slots 10 --read-only 10 menu "right right s shot:saves_v11_only_loads d ? del ? esc"
+check "SAVE beside it: to slot 1" "host save 0;result RESUME;$D" "${NEW[@]}" --slots 10 --read-only 10 menu "right enter"
+check "every slot used and a 1.1 save: SAVE goes over the oldest of the nine" \
+    "shot saves_v11_full saves:1;host save 4;result RESUME;$D" \
+    "${FULL[@]}" --slots 10 --read-only 10 menu "right shot:saves_v11_full enter right enter"
+
 # ---- SAVES: S on a state saves over it, after a question
 check "S on a state asks; no (picked first) keeps it" "shot question_replace_slot dialog:0;at saves:2;result RESUME;$D" \
     "${GAME[@]}" menu "right right s shot:question_replace_slot enter ? esc"

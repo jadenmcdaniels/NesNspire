@@ -40,7 +40,7 @@ extern WORD g_wPassedClocks;
 extern int SpriteJustHit;
 
 char rom_name[256];
-char save_name[256];
+char save_name[300];
 
 static const WORD DefaultNesPalette[64] = {
    0x39ce, 0x1071, 0x0015, 0x2013, 0x440e, 0x5402, 0x5000, 0x3c20,
@@ -173,6 +173,9 @@ static void build_log_path(void) {
 static int files_moved_in;      // files moved into the folder at this start (said in the log)
 static bool files_list_stale;   // a file left a folder the OS lists: its list is refreshed as the program ends
 
+// The one save state of NesNspire 1.1: beside the game, under its name
+#define V11_STATE ".sta"
+
 static bool path_exists(const char *path) {
   struct stat st;
   return stat(path, &st) == 0;
@@ -237,13 +240,55 @@ static void move_folder_in(const char *from, const char *to) {
     files_list_stale = true;
 }
 
-// A game's own file: NAME.srm (its battery or disk save) or NAME.st1.tns to NAME.st9.tns (its states)
+// What comes after a game's name in its own files: ".srm" (0: its battery or disk save), ".st1.tns" to ".st9.tns"
+// (1 to 9: its states); -1: anything else
+static int game_file_kind(const char *ext) {
+  if (!strcasecmp(ext, ".srm"))
+    return 0;
+  if (strlen(ext) == 8 && !strncasecmp(ext, ".st", 3) && ext[3] >= '1' && ext[3] <= '9' && !strcasecmp(ext + 4, ".tns"))
+    return ext[3] - '0';
+  return -1;
+}
+
+// A game's own file: NAME.srm or NAME.st1.tns to NAME.st9.tns
 static bool is_game_file(const char *name) {
   size_t n = strlen(name);
-  if (n > 4 && !strcasecmp(name + n - 4, ".srm"))
-    return true;
-  return n > 8 && !strncasecmp(name + n - 8, ".st", 3) && name[n - 5] >= '1' && name[n - 5] <= '9' &&
-         !strcasecmp(name + n - 4, ".tns");
+  return (n > 4 && game_file_kind(name + n - 4) == 0) || (n > 8 && game_file_kind(name + n - 8) > 0);
+}
+
+// What a calculator that was reset while it wrote a game's file left (NesFile_Write): the file as it was before
+// (.bak) gets its name back, a new one that was not finished (.tmp) goes.
+static void recover_files(void) {
+  // (one a pass: the folder is not changed while it is read)
+  for (int pass = 0; pass < 32; ++pass) {
+    char path[512] = "";
+    bool old_one = false;
+    DIR *dir = opendir(files_dir);
+    if (!dir)
+      return;
+    struct dirent *e;
+    while (!path[0] && (e = readdir(dir)) != NULL) {
+      char name[256];
+      snprintf(name, sizeof(name), "%s", e->d_name);
+      char *end = strrchr(name, '.');
+      if (!end || (strcasecmp(end, ".bak") && strcasecmp(end, ".tmp")))
+        continue;
+      old_one = !strcasecmp(end, ".bak");
+      *end = '\0';
+      if (is_game_file(name))
+        snprintf(path, sizeof(path), "%s/%s", files_dir, name);
+    }
+    closedir(dir);
+    if (!path[0])
+      return;
+    log_message("%s: %s", old_one ? "Unfinished write, the save before it kept" : "Unfinished write removed", path);
+    if (old_one)
+      NesFile_Recover(path);
+    else {
+      strcat(path, ".tmp");
+      remove(path);
+    }
+  }
 }
 
 // What earlier builds left beside the program (the games' files of the program's folder, those of games on a USB
@@ -269,25 +314,6 @@ static void move_old_files_in(void) {
       move_in(a, b);
     }
   closedir(dir);
-}
-
-// A game started from another folder (opened from the OS's list): its files beside it come in as it starts
-static void move_game_files_in(const char *rom_path, const char *files_base) {
-  if (devices_drive_path(rom_path) || !strcmp(files_dir, program_dir))
-    return;
-  char from[300], to[300];
-  for (int k = 0; k <= 9; ++k) {
-    char ext[16];
-    if (k == 0) snprintf(ext, sizeof(ext), ".srm");
-    else        snprintf(ext, sizeof(ext), ".st%d.tns", k);
-    snprintf(from, sizeof(from), "%s", rom_path);
-    snprintf(to, sizeof(to), "%s", files_base);
-    char *dot = strrchr(from, '.'), *dot2 = strrchr(to, '.');
-    if (!dot || !dot2) return;
-    snprintf(dot, sizeof(from) - (size_t)(dot - from), "%s", ext);
-    snprintf(dot2, sizeof(to) - (size_t)(dot2 - to), "%s", ext);
-    move_in(from, to);
-  }
 }
 
 static bool copy_file(const char *from, const char *to) {
@@ -368,22 +394,42 @@ static const char *game_files_base(const char *rom_path) {
   return in_folder;
 }
 
-static void build_save_path(const char *rom_path) {
-  rom_path = game_files_base(rom_path);
-  strncpy(save_name, rom_path, sizeof(save_name) - 1);
-  save_name[sizeof(save_name) - 1] = '\0';
-  char *ext = strrchr(save_name, '.');
-  if (ext) strcpy(ext, ".srm");
-  else     strcat(save_name, ".srm");
+// path with ext in place of its extension
+static void with_extension(char *dest, size_t dest_size, const char *path, const char *ext) {
+  const char *name = strrchr(path, '/'), *dot = strrchr(path, '.');
+  int n = dot && (!name || dot > name) ? (int)(dot - path) : (int)strlen(path);
+  snprintf(dest, dest_size, "%.*s%s", n, path, ext);
 }
 
 static void build_related_path(char *dest, size_t dest_size, const char *rom_path, const char *ext_name) {
-  rom_path = game_files_base(rom_path);
-  strncpy(dest, rom_path, dest_size - 1);
-  dest[dest_size - 1] = '\0';
-  char *ext = strrchr(dest, '.');
-  if (ext) strcpy(ext, ext_name);
-  else     strncat(dest, ext_name, dest_size - strlen(dest) - 1);
+  with_extension(dest, dest_size, game_files_base(rom_path), ext_name);
+}
+
+// Two games can have one file name (in two folders, or one on the calculator and one on the USB drive), and the
+// files folder is one. The first has NAME.srm and NAME.st1.tns..., the other one its sum in each name:
+// NAME-1a2b3c4d.srm (choose_files_tag). Empty: the running game has the plain names.
+static char files_tag[12];
+static uint32_t game_sum;   // the running game's NesGame_Sum(), taken as it was loaded
+
+// The running game's file with this extension
+static void game_file_path(char *dest, size_t dest_size, const char *ext) {
+  char tagged[32];
+  snprintf(tagged, sizeof(tagged), "%s%s", files_tag, ext);
+  build_related_path(dest, dest_size, rom_name, tagged);
+}
+
+// A game started from another folder (opened from the OS's list): its files beside it come in as it starts
+static void move_game_files_in(void) {
+  if (devices_drive_path(rom_name) || !strcmp(files_dir, program_dir))
+    return;
+  for (int k = 0; k <= 9; ++k) {
+    char from[300], to[300], ext[16];
+    if (k == 0) snprintf(ext, sizeof(ext), ".srm");
+    else        snprintf(ext, sizeof(ext), ".st%d.tns", k);
+    with_extension(from, sizeof(from), rom_name, ext);
+    game_file_path(to, sizeof(to), ext);
+    move_in(from, to);
+  }
 }
 
 static bool file_exists(const char *path) {
@@ -449,7 +495,7 @@ static void fill_rom_browser_entry(RomBrowserEntry *entry, const char *full_path
   strcpy(entry->mirroring, "Unknown");
   entry->mapper = -1;
 
-  char temp_path[256];
+  char temp_path[300];
   build_related_path(temp_path, sizeof(temp_path), full_path, ".srm");
   entry->has_sram = file_exists(temp_path);
   entry->has_state = false;
@@ -457,6 +503,10 @@ static void fill_rom_browser_entry(RomBrowserEntry *entry, const char *full_path
     char ext[16];
     snprintf(ext, sizeof(ext), ".st%d.tns", slot);
     build_related_path(temp_path, sizeof(temp_path), full_path, ext);
+    entry->has_state = file_exists(temp_path);
+  }
+  if (!entry->has_state && !devices_drive_path(full_path)) {
+    with_extension(temp_path, sizeof(temp_path), full_path, V11_STATE);
     entry->has_state = file_exists(temp_path);
   }
 
@@ -839,12 +889,30 @@ static void apply_settings(void) {
   ++frame_look;
 }
 
-// The save states: nine files beside the ROM, NAME.nes.st1.tns to .st9.tns
+// The save states: nine files in the files folder, NAME.nes.st1.tns to .st9.tns. A tenth when the game has a save
+// of NesNspire 1.1 beside it (V11_SLOT): it can be loaded; it is never written, moved or deleted, so 1.1 still has it.
 #define STATE_SLOTS 9
+#define V11_SLOT STATE_SLOTS
+static char v11_path[300];   // "": none
 static void state_path(int slot, char *dest, size_t dest_size) {
   char ext[16];
+  if (slot == V11_SLOT) {
+    snprintf(dest, dest_size, "%s", v11_path);
+    return;
+  }
   snprintf(ext, sizeof(ext), ".st%d.tns", slot + 1);
-  build_related_path(dest, dest_size, rom_name, ext);
+  game_file_path(dest, dest_size, ext);
+}
+
+static void find_v11_state(void) {
+  v11_path[0] = '\0';
+  if (devices_drive_path(rom_name) || NesDisk_Sides())
+    return;
+  with_extension(v11_path, sizeof(v11_path), rom_name, V11_STATE);
+  if (NesState_InfoV11(v11_path) != 0)
+    v11_path[0] = '\0';
+  else
+    log_message("A save state of NesNspire 1.1: %s", v11_path);
 }
 
 // What is drawn over the game: the speed at the top left, a message at the bottom left. Each is drawn into
@@ -1053,12 +1121,19 @@ const char *menu_port_pad_name(void) {
 static uint16_t slot_thumb[NES_STATE_THUMB_W * NES_STATE_THUMB_H];
 
 static int host_slot_info(int slot, nes_slot_info *out) {
-  char path[280];
+  char path[300];
   uint32_t when = 0;
   state_path(slot, path, sizeof(path));
   out->used = 0;
   out->time = 0;
   out->thumb = NULL;
+  if (slot == V11_SLOT) {
+    // (the file has neither a time nor a picture)
+    out->used = v11_path[0] != '\0';
+    out->read_only = 1;
+    out->name = "v1.1 save";
+    return 0;
+  }
   if (NesState_Info(path, &when, slot_thumb) == 0) {
     out->used = 1;
     out->time = when;
@@ -1068,7 +1143,9 @@ static int host_slot_info(int slot, nes_slot_info *out) {
 }
 
 static int host_slot_save(int slot, const uint16_t *thumb) {
-  char path[280], text[32];
+  char path[300], text[32];
+  if (slot >= STATE_SLOTS)
+    return -1;
   state_path(slot, path, sizeof(path));
   devices_write_begin("a save state");
   int failed = NesState_Save(path, thumb, plat_time()) != 0;
@@ -1083,24 +1160,27 @@ static int host_slot_save(int slot, const uint16_t *thumb) {
 }
 
 static int host_slot_load(int slot) {
-  char path[280], text[32];
+  char path[300], text[32];
   state_path(slot, path, sizeof(path));
   // (a read, but as long an OS call as a write: the sound's queue is served through it the same way)
   devices_write_begin("a save state");
-  int failed = NesState_Load(path) != 0;
+  int failed = (slot == V11_SLOT ? NesState_LoadV11(path) : NesState_Load(path)) != 0;
   devices_write_end();
   devices_sound_restart();
   if (failed) {
     log_message("State load failed: %s", path);
     return -1;
   }
-  snprintf(text, sizeof(text), "Slot %d loaded", slot + 1);
+  if (slot == V11_SLOT) snprintf(text, sizeof(text), "v1.1 save loaded");
+  else                  snprintf(text, sizeof(text), "Slot %d loaded", slot + 1);
   say(text);
   return 0;
 }
 
 static int host_slot_delete(int slot) {
-  char path[280];
+  char path[300];
+  if (slot >= STATE_SLOTS)
+    return -1;
   state_path(slot, path, sizeof(path));
   devices_write_begin("a save state");
   int gone = remove(path) == 0;
@@ -1138,7 +1218,7 @@ static bool run_menu(void) {
   host.version = NESNSPIRE_VERSION;
   host.picture = picture;
   host.settings = &settings;
-  host.slots = STATE_SLOTS;
+  host.slots = STATE_SLOTS + (v11_path[0] ? 1 : 0);
   host.slot_info = host_slot_info;
   host.slot_save = host_slot_save;
   host.slot_load = host_slot_load;
@@ -1150,11 +1230,16 @@ static bool run_menu(void) {
   host.disk_insert = NesDisk_Insert;
   host.controllers = devices_controllers;
   switch (nes_menu_run(&host)) {
-    case NES_MENU_RESET:
+    case NES_MENU_RESET: {
+      // (the disk stays as the game wrote it, and the reset forgets that it did: it is still to be saved)
+      int disk_changed = NesDisk_Changed();
       InfoNES_Reset();
+      if (disk_changed)
+        NesDisk_SetChanged(1);
       apply_settings();
       devices_sound_restart();
       break;
+    }
     case NES_MENU_GAMES:
       back_to_list = true;
       leave = true;
@@ -1171,7 +1256,8 @@ static bool run_menu(void) {
   return leave;
 }
 
-// The S key: the paused picture and the game into slot 1. The L key: the newest state back.
+// The S key: the paused picture and the game into slot 1. The L key: the newest state back (1.1's while there is
+// no other).
 static void quick_save(void) {
   static uint16_t thumb[NES_STATE_THUMB_W * NES_STATE_THUMB_H];
   nes_menu_thumb(thumb, picture);
@@ -1183,7 +1269,7 @@ static void quick_load(void) {
   int newest = -1;
   uint32_t newest_time = 0;
   for (int slot = 0; slot < STATE_SLOTS; ++slot) {
-    char path[280];
+    char path[300];
     uint32_t when = 0;
     state_path(slot, path, sizeof(path));
     if (NesState_Info(path, &when, NULL) == 0 && (newest < 0 || when > newest_time)) {
@@ -1191,6 +1277,8 @@ static void quick_load(void) {
       newest_time = when;
     }
   }
+  if (newest < 0 && v11_path[0])
+    newest = V11_SLOT;
   if (newest < 0)
     say("No saved state");
   else if (host_slot_load(newest) != 0)
@@ -1767,17 +1855,99 @@ static void show_formatted_message(const char *title, const char *fmt, va_list a
   resume_lcd_after_ui();
 }
 
+// Another game's battery save has the running game's name, or an older version's of the same game: the player
+// knows which. True: go on with that save.
+static bool ask_use_save(void) {
+  char text[320];
+  snprintf(text, sizeof(text), "The save with this game's name was made by another game, or by another version of "
+           "this one:\n%s\nStart with a new save (the other one is kept), or use it?", strrchr(save_name, '/') + 1);
+  suspend_lcd_for_ui();
+  int button = show_msgbox_2b("NesNspire", text, "New save", "Use it");
+  resume_lcd_after_ui();
+  return button == 2;
+}
+
+// The names of the running game's files (files_tag, save_name), once it is loaded: the plain ones, unless they
+// are another game's
+static void choose_files_tag(void) {
+  char folder[300], path[300], beside[300], tag[sizeof(files_tag)];
+  bool have_save = false, other = false, ask = false;
+  int state = 0;
+
+  files_tag[0] = '\0';
+  game_file_path(save_name, sizeof(save_name), ".srm");
+  game_sum = NesGame_Sum();
+  snprintf(tag, sizeof(tag), "-%08x", (unsigned)game_sum);
+
+  // what the folder has under this name: read once (a look for each of the names takes the calculator longer)
+  build_related_path(folder, sizeof(folder), rom_name, "");
+  char *stem = strrchr(folder, '/');
+  if (!stem)
+    return;
+  *stem++ = '\0';
+  size_t n = strlen(stem), nt = strlen(tag);
+  DIR *dir = opendir(folder);
+  if (!dir)
+    return;
+  struct dirent *e;
+  while (!other && (e = readdir(dir)) != NULL) {
+    if (strlen(e->d_name) <= n || strncasecmp(e->d_name, stem, n))
+      continue;
+    const char *rest = e->d_name + n;
+    int kind = game_file_kind(rest);
+    if (kind == 0)
+      have_save = true;
+    else if (kind > 0 && (!state || kind < state))
+      state = kind;
+    else if (kind < 0 && !strncasecmp(rest, tag, nt) && game_file_kind(rest + nt) >= 0)
+      other = true;   // the game has files with its sum already
+  }
+  closedir(dir);
+
+  if (!other && have_save) {
+    switch (NesSave_Owner(save_name)) {
+      case NES_OWNER_THIS:
+        return;
+      case NES_OWNER_UNUSABLE:
+        other = true;
+        break;
+      case NES_OWNER_OTHER:
+        other = ask = true;
+        break;
+      default:
+        // a save of 1.1 or an earlier build, which doesn't say whose it is. Not this game's when it has one of its
+        // own beside it, and hardly when a game of this name is beside the program and this one is elsewhere.
+        with_extension(beside, sizeof(beside), rom_name, ".srm");
+        if (strcmp(beside, save_name) && !devices_drive_path(rom_name) && path_exists(beside)) {
+          other = true;
+          break;
+        }
+        snprintf(path, sizeof(path), "%s/%s", program_dir, strrchr(rom_name, '/') ? strrchr(rom_name, '/') + 1 : rom_name);
+        if (strcmp(path, rom_name) && !devices_drive_path(rom_name) && path_exists(path))
+          other = ask = true;
+        break;
+    }
+  }
+  if (!other && state) {
+    char ext[16];
+    snprintf(ext, sizeof(ext), ".st%d.tns", state);
+    game_file_path(path, sizeof(path), ext);
+    if (NesState_Owner(path) == NES_OWNER_OTHER) {
+      other = true;
+      ask = have_save;
+    }
+  }
+  if (!other || (ask && ROM_SRAM && ask_use_save()))
+    return;
+  strcpy(files_tag, tag);
+  game_file_path(save_name, sizeof(save_name), ".srm");
+  log_message("Another game has the files of this name: this one's are named %s%s", stem, files_tag);
+}
+
 // SRAM load/save — pretend to be a battery-backed cart save data (8 KB)
 static void load_sram(void) {
   if (!ROM_SRAM) return;
-  FILE *fp = fopen(save_name, "rb");
-  if (!fp) {
-    log_message("No SRAM file present, starting fresh");
-    return; 
-  }
-  fread(SRAM, 1, SRAM_SIZE, fp);
-  fclose(fp);
-  log_message("SRAM loaded");
+  log_message(NesSram_Load(save_name) == 0 ? "SRAM loaded" : "No SRAM file present, starting fresh");
 }
 
 // A Disk System game's disk: what the game wrote to it, kept in the file a cartridge's battery save would have (the
@@ -1789,11 +1959,14 @@ static void load_disk_changes(void) {
   log_message(NesDisk_LoadChanges(save_name) == 0 ? "Disk save loaded" : "No disk save taken, the disk as the file has it");
 }
 
+static bool save_failed = false;   // the last write of the running game's save did not work
+
 static void save_disk_changes(void) {
   if (!ROM || !NesDisk_Changed()) return;
   devices_write_begin("the disk's save");
   int failed = NesDisk_SaveChanges(save_name) != 0;
   devices_write_end();
+  save_failed = failed;
   log_message(failed ? "Failed to write the disk save" : "Disk save written");
 }
 
@@ -1801,13 +1974,10 @@ static void save_sram(void) {
   save_disk_changes();
   if (!ROM_SRAM) return;
   devices_write_begin("the game's save");
-  FILE *fp = fopen(save_name, "wb");
-  if (fp) {
-    fwrite(SRAM, 1, SRAM_SIZE, fp);
-    fclose(fp);
-  }
+  int failed = NesSram_Save(save_name, game_sum) != 0;
   devices_write_end();
-  log_message(fp ? "SRAM saved" : "Failed to write SRAM file");
+  save_failed = failed;
+  log_message(failed ? "Failed to write SRAM file" : "SRAM saved");
 }
 
 // why the last game did not load (rom_source.h's or the core's words), for the box that says it did not
@@ -1833,6 +2003,7 @@ int main(int argc, char *argv[]) {
   build_files_dir();
   move_old_files_in();   // (the old log too: before the first line)
   build_log_path();
+  recover_files();
   snprintf(program_path, sizeof(program_path), "%s", (argc > 0) ? argv[0] : "");
   log_message("NesNspire " NESNSPIRE_VERSION);
   log_message("Program directory: %s", program_dir);
@@ -1919,10 +2090,8 @@ int main(int argc, char *argv[]) {
     APU_Mute = 0;
     nes_sound_listening = 0;
 
-    move_game_files_in(rom_name, game_files_base(rom_name));
-    build_save_path(rom_name);
+    save_failed    = false;
     log_message("ROM path: %s", rom_name);
-    log_message("SRAM path: %s", save_name);
 
     render_loading_screen(&selected_rom_entry);
     log_message("Loading details: title=%s region=%s mapper=%d prg=%dKB chr=%dKB",
@@ -1936,11 +2105,16 @@ int main(int argc, char *argv[]) {
     // the colours first: the cassette's reset already uses them
     apply_nes_palette(settings.palette ? NtscNesPalette : DefaultNesPalette);
     devices_drive_game_begin(rom_name);   // (the device layer notes whether the game comes from the USB drive)
+    NesState_NewGame();
     int load_failed = InfoNES_Load(rom_name);
     devices_drive_game_end(load_failed == 0);
     if (load_failed == 0) {
       log_message("ROM loaded");
       apply_settings();
+      choose_files_tag();
+      move_game_files_in();
+      find_v11_state();
+      log_message("SRAM path: %s", save_name);
       osd_forget();
       load_sram();
       load_disk_changes();
@@ -1952,6 +2126,9 @@ int main(int argc, char *argv[]) {
       devices_pause();
       save_sram();
       save_settings_if_changed();
+      if (save_failed)
+        InfoNES_MessageBox("The game's save could not be written. The one before it is kept.\n"
+                           "The calculator may be full: delete a file before you play on.");
     } else {
       log_message("ROM load failed");
       // a game on the USB drive: the drive's own reason when it has one (pulled out meanwhile), and back to the list
@@ -1968,8 +2145,10 @@ int main(int argc, char *argv[]) {
       rc = 1;
     }
 
-    if (rom_on_argv || !back_to_list)
+    if (!back_to_list)
       break;
+    // (a game opened from the OS's list was given on argv: the menu's GAMES goes to the list all the same)
+    rom_on_argv = false;
   }
 
   // every file of the game is written: the USB drivers stopped (bounded; a stop that doesn't end restarts the

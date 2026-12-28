@@ -36,7 +36,8 @@ g++ -O1 -g $SAN -w -Isrc -o $B/frontend-test tests/frontend/fake_platform.cpp $B
 set +e
 
 bad=0
-# run NAME LAYOUT COST SCRIPT [expected exit]: a fresh calculator folder with two games
+# run NAME LAYOUT COST SCRIPT [expected exit]: a fresh calculator folder with two games ( ROM_ARG: the game opened
+# from the OS's list )
 run() {
     local name=$1 layout=$2 cost=$3 script=$4 want=${5:-0}
     local d=$B/calc-$name
@@ -45,7 +46,7 @@ run() {
         cp "$ROMS/smb.nes" "$d/Mario.nes.tns"; cp "$ROMS/smb3.nes" "$d/Mario3.nes.tns"
         head -c 300000 /dev/urandom > "$d/NesNspire.tns"
     fi
-    ASAN_OPTIONS=detect_leaks=0 $B/frontend-test "$d/NesNspire.tns" $layout $cost $OUT "$script" > $B/$name.out 2>&1
+    ASAN_OPTIONS=detect_leaks=0 $B/frontend-test "$d/NesNspire.tns" $layout $cost $OUT "$script" ${ROM_ARG:+"$ROM_ARG"} > $B/$name.out 2>&1
     local rc=$?
     if [ $rc != $want ]; then echo "frontend: $name FAILED (exit $rc)"; tail -15 $B/$name.out; bad=1
     else echo "frontend: $name ok: $(tail -1 $B/$name.out)"; fi
@@ -406,7 +407,8 @@ expect zip-save "Loading details: title=Zelda region=Unknown mapper=1 prg=128KB 
 expect zip-save "SRAM path: .*Zelda.zip.srm"
 expect zip-save "No SRAM file present"
 expect zip-save "SRAM saved"
-[ "$(stat -c %s $B/calc-zip-save/zNesNspire_files/Zelda.zip.srm 2>/dev/null)" = 8192 ] || { echo "frontend: zip-save: no Zelda.zip.srm of 8192 bytes"; bad=1; }
+# (the 8K, and 16 bytes that say whose they are)
+[ "$(stat -c %s $B/calc-zip-save/zNesNspire_files/Zelda.zip.srm 2>/dev/null)" = 8208 ] || { echo "frontend: zip-save: no Zelda.zip.srm of 8208 bytes"; bad=1; }
 KEEP=1 run zip-save landscape 300 "200:=zv-list-again,500:ENTER,600:-,4500:HOME"
 expect zip-save "SRAM loaded"
 cmp -s $OUT/zv-list.ppm $OUT/zv-list-again.ppm && { echo "frontend: zip-save: the list does not say the zip has a save"; bad=1; }
@@ -471,6 +473,15 @@ TO_DISK="8000:MENU,8100:-,8500:UP,8600:-,8800:LEFT,8900:-,9100:DOWN,9200:-"
 fds_folder fds-menu $B/fds/demo.fds Demo.fds.tns
 KEEP=1 run fds-menu landscape 300 "500:ENTER,600:-,$TO_DISK,9400:=dm-disk-b,9500:ENTER,9600:-,9800:=dm-disk-out,10000:ENTER,10100:-,10300:=dm-disk-a,10500:ESC,10600:-,10800:ESC,10900:-,12000:=dm-after,12500:HOME"
 expect fds-menu "Disk save written"
+# The game wrote to its disk, then the menu's RESET (MORE, the eighth tile; its third) and at once On, before
+# it can write again: what it wrote is still written at the exit.
+fds_folder fds-reset $B/fds/demo.fds Demo.fds.tns
+KEEP=1 run fds-reset landscape 300 "500:ENTER,600:-,$TO_DISK,9400:RIGHT,9500:-,9700:DOWN,9800:-,10000:DOWN,10100:-,10300:ENTER,10400:-,10700:LEFT,10800:-,11000:LEFT,11100:-,11300:ENTER,11400:-,11700:=dr-ask,11800:RIGHT,11900:-,12100:ENTER,12120:HOME"
+expect fds-reset "Disk save written"
+have fds-reset Demo.fds.srm
+KEEP=1 run fds-reset landscape 300 "500:ENTER,600:-,7000:=dr-again,7500:HOME"
+expect fds-reset "Disk save loaded"
+cmp -s $OUT/dr-again.ppm $OUT/fb-game.ppm || { echo "frontend: fds-reset: the run after the reset is not the disk's second"; bad=1; }
 # A disk whose first file's block is damaged: the game does not start, the message line says the BIOS' error
 # (a real BIOS shows "DISK TROUBLE ERR.24" for this disk)
 python3 -c "
@@ -480,6 +491,87 @@ open(sys.argv[2], 'wb').write(b)" $B/fds/demo.fds $B/bad.fds
 fds_folder fds-bad $B/bad.fds Bad.fds.tns
 KEEP=1 run fds-bad landscape 300 "500:ENTER,600:-,2500:=fx-error,3500:HOME"
 expect fds-bad "Disk error 24: try another side"
+
+# Two games with one file name: Zelda beside the program, another game with a battery in another folder, opened
+# from the OS's list. The first has the plain names. The second one asks (FAKE_BUTTON: 1 a new save, 2 use it).
+QUICK="500:ENTER,600:-,4500:HOME"
+OPENED="4500:HOME"
+same_folder() {   # same_folder NAME: the folder with both, after a run of the first
+    local d=$B/calc-$1
+    rm -rf "$d"; mkdir -p "$d/other"
+    cp "$ROMS/zelda.nes" "$d/Game.nes.tns"; cp "$ROMS/finalf.nes" "$d/other/Game.nes.tns"
+    head -c 300000 /dev/urandom > "$d/NesNspire.tns"
+    KEEP=1 run $1 landscape 300 "$QUICK"
+    cp $d/zNesNspire_files/Game.nes.srm $B/$1-first.srm
+}
+same_folder same-name
+expect same-name "SRAM path: .*/Game.nes.srm"
+d=$B/calc-same-name; F=$d/zNesNspire_files
+KEEP=1 ROM_ARG=$d/other/Game.nes.tns FAKE_BUTTON=1 run same-name landscape 300 "$OPENED"
+expect same-name "MSGBOX NesNspire: The save with this game's name was made by another game"
+expect same-name "SRAM path: .*/Game.nes-[0-9a-f]*.srm"
+cmp -s $F/Game.nes.srm $B/same-name-first.srm || { echo "frontend: same-name: the first game's save was written over"; bad=1; }
+[ "$(ls $F/Game.nes*.srm | wc -l)" = 2 ] || { echo "frontend: same-name: not two saves"; ls $F; bad=1; }
+KEEP=1 ROM_ARG=$d/other/Game.nes.tns run same-name landscape 300 "$OPENED"
+grep -q MSGBOX $B/same-name.out && { echo "frontend: same-name: asked again although the game has its own save"; bad=1; }
+KEEP=1 run same-name landscape 300 "$QUICK"
+grep -q MSGBOX $B/same-name.out && { echo "frontend: same-name: the first game was asked about its own save"; bad=1; }
+same_folder same-use
+d=$B/calc-same-use
+KEEP=1 ROM_ARG=$d/other/Game.nes.tns FAKE_BUTTON=2 run same-use landscape 300 "$OPENED"
+[ "$(ls $d/zNesNspire_files/Game.nes*.srm | wc -l)" = 1 ] || { echo "frontend: same-use: 'use it' made another save"; bad=1; }
+KEEP=1 ROM_ARG=$d/other/Game.nes.tns run same-use landscape 300 "$OPENED"
+grep -q MSGBOX $B/same-use.out && { echo "frontend: same-use: asked again after 'use it'"; bad=1; }
+# Both with a save of 1.1 beside them: each comes in under its own name, nothing asked
+d=$B/calc-same-old; F=$d/zNesNspire_files
+rm -rf $d; mkdir -p $d/other
+cp "$ROMS/zelda.nes" $d/Game.nes.tns; cp "$ROMS/finalf.nes" $d/other/Game.nes.tns; head -c 300000 /dev/urandom > $d/NesNspire.tns
+head -c 8192 /dev/zero | tr '\0' z > $d/Game.nes.srm; head -c 8192 /dev/zero | tr '\0' f > $d/other/Game.nes.srm
+KEEP=1 ROM_ARG=$d/other/Game.nes.tns run same-old landscape 300 "$OPENED"
+expect same-old "SRAM loaded"
+grep -q MSGBOX $B/same-old.out && { echo "frontend: same-old: asked although the game's own save was beside it"; bad=1; }
+# (the first game's as it was; the second one's came in: its game has written it since)
+[ "$(tr -d z < $F/Game.nes.srm | wc -c)" = 0 ] && [ -s "$(ls $F/Game.nes-*.srm)" ] && [ ! -e $d/other/Game.nes.srm ] ||
+    { echo "frontend: same-old: the saves are mixed up"; ls $F; bad=1; }
+
+# A game opened from the OS's list: the menu's GAMES goes to the list, where another one starts
+rm -rf $B/calc-opened; mkdir -p $B/calc-opened
+cp "$ROMS/smb.nes" $B/calc-opened/Mario.nes.tns; cp "$ROMS/smb3.nes" $B/calc-opened/Mario3.nes.tns; head -c 300000 /dev/urandom > $B/calc-opened/NesNspire.tns
+KEEP=1 ROM_ARG=$B/calc-opened/Mario3.nes.tns run opened landscape 300 "3000:MENU,3100:-,3500:UP,3600:-,3800:RIGHT,3900:-,4100:ENTER,4200:-,5000:=o-list,5500:ENTER,5600:-,8000:HOME"
+expect opened "ROM passed on argv: .*Mario3.nes.tns"
+expect opened "ROM selected: .*Mario.nes.tns"
+
+# A save state of NesNspire 1.1 beside the game (made by 1.1's own code: tests/v11.sh): L loads it while there is
+# no other state, the menu shows it, and the file stays as and where it is
+if tests/v11.sh make smb-1-1 > /dev/null && [ -s build/v11/smb-1-1.sta ]; then
+    rm -rf $B/calc-v11; mkdir -p $B/calc-v11
+    cp "$ROMS/smb.nes" $B/calc-v11/Mario.nes.tns; cp build/v11/smb-1-1.sta $B/calc-v11/Mario.nes.sta; head -c 300000 /dev/urandom > $B/calc-v11/NesNspire.tns
+    KEEP=1 run v11 landscape 300 "200:=v-list,500:ENTER,600:-,3000:=v-before,3500:L,3600:-,4000:=v-loaded,5000:MENU,5100:-,5500:RIGHT,5600:-,5800:RIGHT,5900:-,6200:=v-menu,6300:ENTER,6400:-,7000:=v-loaded-menu,7500:S,7600:-,8500:HOME"
+    expect v11 "A save state of NesNspire 1.1: .*Mario.nes.sta"
+    cmp -s $OUT/v-before.ppm $OUT/v-loaded.ppm && { echo "frontend: v11: L did not load the 1.1 save"; bad=1; }
+    cmp -s $B/calc-v11/Mario.nes.sta build/v11/smb-1-1.sta || { echo "frontend: v11: the 1.1 save was changed or moved"; bad=1; }
+    have v11 Mario.nes.st1.tns
+else echo "frontend: v11 skipped (no tag v1.1.0 here)"; fi
+
+# No room on the calculator (the files folder takes no new file): the save before it is kept and the player is told
+rm -rf $B/calc-full; mkdir -p $B/calc-full
+cp "$ROMS/zelda.nes" $B/calc-full/Zelda.nes.tns; head -c 300000 /dev/urandom > $B/calc-full/NesNspire.tns
+KEEP=1 run full landscape 300 "$QUICK"
+F=$B/calc-full/zNesNspire_files; cp $F/Zelda.nes.srm $B/full-first.srm
+if chmod 555 $F && ! touch $F/x 2>/dev/null; then
+    KEEP=1 run full landscape 300 "$QUICK"
+    expect full "Failed to write SRAM file"
+    expect full "MSGBOX NesNspire: The game's save could not be written"
+    cmp -s $F/Zelda.nes.srm $B/full-first.srm || { echo "frontend: full: the save before is gone"; bad=1; }
+fi
+chmod 755 $F
+# What a reset in the middle of a write leaves: the old save has its name again, an unfinished new one goes
+mv $F/Zelda.nes.srm $F/Zelda.nes.srm.bak; echo half > $F/Zelda.nes.srm.tmp; echo mine > $F/notes.bak
+KEEP=1 run full landscape 300 "$QUICK"
+expect full "Unfinished write, the save before it kept"
+[ "$(grep -c "SRAM loaded" $F/InfoNES.log)" -ge 2 ] || { echo "frontend: full: the save was not taken back"; bad=1; }
+[ -e $F/Zelda.nes.srm.bak ] || [ -e $F/Zelda.nes.srm.tmp ] && { echo "frontend: full: leftovers stay"; bad=1; }
+[ -e $F/notes.bak ] || { echo "frontend: full: a file that is not ours was removed"; bad=1; }
 
 for f in $OUT/*.ppm; do [ -e "$f" ] && python3 -c "
 import sys

@@ -138,6 +138,12 @@ int plat_key_pressed(int key) { return key > 0 && key < 128 && keys_now[key] && 
 int isKeyPressed(t_key key) { script_run(1); return plat_key_down(key); }
 int on_key_pressed(void) { return plat_key_down(PK_HOME); }
 void show_msgbox(const char *title, const char *text) { printf("MSGBOX %s: %s\n", title, text); }
+int show_msgbox_2b(const char *title, const char *text, const char *button1, const char *button2)
+{
+  int button = getenv("FAKE_BUTTON") ? atoi(getenv("FAKE_BUTTON")) : 1;
+  printf("MSGBOX %s: %s [%s] [%s]: %d\n", title, text, button1, button2, button);
+  return button;
+}
 static char documents[512];
 const char *get_documents_dir(void) { return documents; }
 void refresh_osscr(void) { printf("OS file list refreshed\n"); }

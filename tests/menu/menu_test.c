@@ -11,6 +11,7 @@
  *           --title NAME         the game's name
  *           --slot N:FILE.ppm:AGE   slot N (from 1) holds a save with this picture, AGE seconds old (0: its time
  *                                isn't known)
+ *           --read-only N        slot N holds a save that can only be loaded (its name "v1.1 save", no picture)
  *           --slots N            how many slots there are (9)
  *           --fail save|load|delete   the host's call fails
  *           --held KEY           KEY is down when the menu opens, and for the first 12 frames
@@ -288,6 +289,7 @@ static int read_ppm(const char *path, uint16_t *out)   /* 256 x 240 */
 static struct
 {
   int used;
+  int read_only;
   uint32_t time;
   uint16_t thumb[NES_THUMB_W * NES_THUMB_H];
 } slots[SLOTS];
@@ -304,7 +306,12 @@ static int host_slot_info(int slot, nes_slot_info *out)
   out->used = slots[slot].used;
   out->time = slots[slot].time;
   memcpy(lent, slots[slot].thumb, sizeof(lent));
-  out->thumb = slots[slot].used ? lent : NULL;
+  out->thumb = slots[slot].used && !slots[slot].read_only ? lent : NULL;
+  if (slots[slot].read_only)
+  {
+    out->read_only = 1;
+    out->name = "v1.1 save";
+  }
   return 0;
 }
 
@@ -686,6 +693,12 @@ int main(int argc, char **argv)
       slots[n - 1].used = 1;
       slots[n - 1].time = age ? time_base - (uint32_t)age : 0;
       nes_menu_thumb(slots[n - 1].thumb, pic);
+    }
+    else if (!strcmp(argv[i], "--read-only") && i + 1 < argc)
+    {
+      /* one more slot after the others: NesNspire 1.1's save, without a time or a picture */
+      int n = atoi(argv[++i]);
+      slots[n - 1].used = slots[n - 1].read_only = 1;
     }
     else if (!strcmp(argv[i], "menu") && i + 1 < argc)
       return run_menu(title, argv[i + 1], held);

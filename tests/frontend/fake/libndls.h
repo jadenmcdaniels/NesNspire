@@ -8,6 +8,7 @@ extern "C" {
 #define assert_ndless_rev(n) ((void) 0)
 #define enable_relative_paths(argv) ((void) (argv))
 void show_msgbox(const char *title, const char *text);
+int show_msgbox_2b(const char *title, const char *text, const char *button1, const char *button2);   /* the button FAKE_BUTTON names, 1 */
 const char *get_documents_dir(void);   /* the program's folder (FAKE_DOCUMENTS: another) */
 void refresh_osscr(void);
 int on_key_pressed(void);

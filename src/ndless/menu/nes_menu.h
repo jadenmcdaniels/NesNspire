@@ -94,13 +94,16 @@ int  nes_settings_save(const char *program_path, const nes_settings *s);
 
 #define NES_THUMB_W 96
 #define NES_THUMB_H 64
-typedef struct { int used; uint32_t time; /* seconds since 1970, 0 unknown */ const uint16_t *thumb; /* NES_THUMB_W x NES_THUMB_H RGB565, valid until the next slot_info call */ } nes_slot_info;
+typedef struct { int used; uint32_t time; /* seconds since 1970, 0 unknown */ const uint16_t *thumb; /* NES_THUMB_W x NES_THUMB_H RGB565, valid until the next slot_info call */
+  const char *name;   /* what its tile says instead of "Slot N", NULL: that */
+  int read_only;      /* 1: a save that can only be loaded (NesNspire 1.1's): never saved over nor deleted */
+} nes_slot_info;
 typedef struct {
   const char *title;                 /* the game's name */
   const char *version;               /* for ABOUT */
   const uint16_t *picture;           /* the paused game: 256 x 240 RGB565 */
   nes_settings *settings;            /* edited in place */
-  int slots;                         /* how many state slots exist (up to 9) */
+  int slots;                         /* how many state slots exist (up to 32), the read-only ones with them */
   int  (*slot_info)(int slot, nes_slot_info *out);                 /* 0 ok */
   int  (*slot_save)(int slot, const uint16_t *thumb);              /* thumb: NES_THUMB_W x NES_THUMB_H made by the menu from picture; 0 ok */
   int  (*slot_load)(int slot);                                     /* 0 ok */

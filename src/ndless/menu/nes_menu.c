@@ -185,7 +185,7 @@ static uint32_t moved_at;         /* when the picked thing last changed (a name 
 
 /* ---- SAVES: Resume, Save, then the states, the newest first ---- */
 
-#define SLOTS_MAX 32              /* (the host says how many there are: nine, as NesNspire has them) */
+#define SLOTS_MAX 32              /* (the host says how many there are: nine, as NesNspire has them, and one for a 1.1 save) */
 #define TILE_RESUME 0
 #define TILE_SAVE 1
 #define TILE_STATES 2
@@ -196,6 +196,8 @@ static struct
   int slot;
   uint32_t time;
   uint8_t has_picture;
+  uint8_t read_only;
+  const char *name;
 } states[SLOTS_MAX];
 static int state_count, slot_count;
 static int saves_picked, saves_top;
@@ -240,6 +242,8 @@ static void states_read(void)
     states[i].slot = slot;
     states[i].time = info.time;
     states[i].has_picture = info.thumb != NULL;
+    states[i].read_only = info.read_only != 0;
+    states[i].name = info.name;
     if (thumbs && info.thumb)
       memcpy(thumbs + slot * THUMB_PIXELS, info.thumb, THUMB_PIXELS * sizeof(uint16_t));
     state_count++;
@@ -255,6 +259,16 @@ static int save_target(void)
   for (slot = 0; slot < slot_count; slot++)
     if (!slot_used(slot))
       return slot;
+  return -1;
+}
+
+/* The slot of the oldest save that can be saved over; -1: none. */
+static int oldest_slot(void)
+{
+  int i;
+  for (i = state_count - 1; i >= 0; i--)
+    if (!states[i].read_only)
+      return states[i].slot;
   return -1;
 }
 
@@ -286,7 +300,7 @@ static void saves_draw(void)
   v.picked = saves_picked;
   v.status = status;
   v.picked_ms = ms_since(moved_at);
-  v.keys = saves_picked >= TILE_STATES ? state_keys : NULL;
+  v.keys = saves_picked >= TILE_STATES && !states[saves_picked - TILE_STATES].read_only ? state_keys : NULL;
   for (r = 0; r < UI_SAVES_TILES && saves_top + r < count; r++)
   {
     struct ui_save_tile *t = &v.tiles[r];
@@ -305,19 +319,23 @@ static void saves_draw(void)
       snprintf(t->name, sizeof(t->name), "Save");
       if (to >= 0)
         snprintf(t->band, sizeof(t->band), "To slot %d", to + 1);
-      else if (state_count)
-        snprintf(t->band, sizeof(t->band), "No free slot: over slot %d, the oldest", states[state_count - 1].slot + 1);
+      else if (oldest_slot() >= 0)
+        snprintf(t->band, sizeof(t->band), "No free slot: over slot %d, the oldest", oldest_slot() + 1);
       else
         snprintf(t->band, sizeof(t->band), "No save slots");
     }
     else
     {
-      char ago[24];
+      char ago[24], name[24];
       int i = k - TILE_STATES;
       t->picture = state_picture(i);
-      snprintf(t->name, sizeof(t->name), "Slot %d", states[i].slot + 1);
+      if (states[i].name)
+        snprintf(name, sizeof(name), "%s", states[i].name);
+      else
+        snprintf(name, sizeof(name), "Slot %d", states[i].slot + 1);
+      snprintf(t->name, sizeof(t->name), "%s", name);
       ui_when((long)states[i].time, (long)menu_port_time(), 0, ago, sizeof(ago));
-      snprintf(t->band, sizeof(t->band), "Slot %d%s%s", states[i].slot + 1, ago[0] ? " " UI_DOT " " : "", ago);
+      snprintf(t->band, sizeof(t->band), "%s%s%s", name, ago[0] ? " " UI_DOT " " : "", ago);
     }
   }
   ui_saves_draw(&v);
@@ -342,12 +360,12 @@ static int save_new(void)
 
   if (to >= 0)
     return save_to(to);
-  if (!state_count)
+  to = oldest_slot();
+  if (to < 0)
   {
     snprintf(status, sizeof(status), "No save slots.");
     return 0;
   }
-  to = states[state_count - 1].slot;
   snprintf(title, sizeof(title), "Replace slot %d?", to + 1);
   snprintf(text, sizeof(text), "Every slot is used. The oldest save, slot %d, is lost. You can't undo this.", to + 1);
   return ask(title, text, "No, keep it", "Replace") && save_to(to);
@@ -385,6 +403,7 @@ static int saves_key(int a)
   int count = TILE_STATES + state_count, was = saves_picked;
   int on_state = saves_picked >= TILE_STATES;
   int slot = on_state ? states[saves_picked - TILE_STATES].slot : -1;
+  int read_only = on_state && states[saves_picked - TILE_STATES].read_only;
 
   /* esc or the menu key: back to the game at once (it is the paused menu's first screen: menu, then menu or esc
    * again, resumes) */
@@ -416,6 +435,8 @@ static int saves_key(int a)
     tell("That save can't be loaded", "The save is damaged, or it is another game's. The game goes on.");
     states_read();
   }
+  else if (read_only && (a == A_CLEAR || key_pressed(MK_S) || key_pressed(MK_D)))
+    snprintf(status, sizeof(status), "This save can only be loaded.");
   else if (key_pressed(MK_S))
   {
     if (save_over(slot))

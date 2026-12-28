@@ -61,6 +61,22 @@ and Bluetooth logs, and `bt/`, which holds the Bluetooth dongle's firmware (`rtl
 (beside the games and the program, and in `nesnspire_files`) are moved into it. Bluetooth needs the firmware: if
 `bt/` has none and gpSP's `zgpSP_files/bt` has it, it is copied from there; otherwise put the two files there.
 
+A save is written to a new file first, and the one before it goes only when that is whole: if the calculator is full
+or resets in the middle, the old save is still there.
+
+Two different games with the same file name (in two folders, or one on a USB drive) keep their files apart: the
+second one's have a number in the name (`Game.nes-1a2b3c4d.srm`). If a battery save under the game's name was made by
+another game, or by another version of the same game, NesNspire asks whether to use it or to start a new one.
+
+### Coming from v1.1
+Leave everything where it is and replace the program.
+- **Save states** (`Game.nes.sta`, beside the game): the menu shows it as "v1.1 save", and L loads it while the game
+  has no newer state. Saving makes a state of the new kind. The old file is never changed, moved or deleted, so v1.1
+  can still load it. v1.1 did not store everything about a cartridge's bank switching: what is missing is worked out
+  from the rest, and as in v1.1 it is best to let the game start before loading.
+- **Battery saves** (`Game.nes.srm`): moved into `zNesNspire_files`. To go back to v1.1, copy
+  the file back beside the game: v1.1 reads it.
+
 ## Controls
 
 | Calculator Key | NES Button |
@@ -81,10 +97,10 @@ Bluetooth is on unless you switch it off in Settings > Bluetooth, where you pair
 |---|---|
 | Menu (controller: Home) | The menu: resume, save and load states, settings, quit |
 | S (controller: R1) | Save state into slot 1 |
-| L (controller: L1) | Load the newest state |
+| L (controller: L1) | Load the newest state (a v1.1 save while the game has no other) |
 | P | Palette: NTSC or default |
 | H | FPS counter on or off |
-| F / Tab (held) | Fast forward |
+| F / Tab | Fast forward on, and off again (Settings > More > Fast forward: only while held) |
 
 ### Changing the keys
 Every key and button above can be changed in Settings > Keys, along with Turbo A and Turbo B (15 presses a

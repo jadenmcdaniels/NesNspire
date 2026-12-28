@@ -69,7 +69,7 @@ Memory
 Static (bss): 44.6 K. The picture scaler's tables 15.8 K, the scaled picture's buffer 12.3 K, the paused game's
 tile 12.3 K, the rest small (text lines, the states' table).
 
-Heap: while the menu is open only, slots x 12,288 bytes for the states' pictures (nine slots: 110,592 bytes),
+Heap: while the menu is open only, slots x 12,288 bytes for the states' pictures (nine slots: 110,592 bytes; ten with a 1.1 save),
 given back before nes_menu_run returns. If there is no memory the menu works and the states' tiles show no
 pictures. nes_settings_save takes 4,112 bytes for the time of the call.
 
@@ -156,6 +156,8 @@ The host's functions. Slots are numbered from 0 here; the menu shows them from 1
                            shows no age), out->thumb (96 x 64 RGB565, or NULL: no picture). The menu copies the
                            picture before its next slot_info call, so one buffer of the host's does for all.
                            Called for every slot when the menu opens and again after a delete or a failure.
+                           out->name: what the tile says instead of "SLOT N" (NULL: that). out->read_only: a save
+                           that is only loaded (NesNspire 1.1's): SAVE never picks it, S and D do nothing on it.
   slot_save(slot, thumb)   save the paused game there; thumb is the menu's 96 x 64 picture of it (12,288
                            bytes) to keep with the state, good only for the time of the call. 0 = saved. Anything
                            else: the menu says "COULDN'T SAVE" and stays open.
@@ -226,6 +228,7 @@ right says where):
   S              on a state: "REPLACE SLOT N?", then saves over it and back to the game. On RESUME or SAVE: as
                  enter on SAVE.
   D, del         on a state: "DELETE SLOT N?", then deletes it; the menu stays, the band says what happened.
+                 S, D and del on a save of NesNspire 1.1 ("V1.1 SAVE"): "THIS SAVE CAN ONLY BE LOADED."
   esc, menu      back to the game
   With every slot used SAVE's band says "NO FREE SLOT: OVER SLOT N, THE OLDEST" and enter asks "REPLACE SLOT N?"
   first.
