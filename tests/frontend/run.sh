@@ -140,6 +140,39 @@ cmp -s $OUT/r-k-jump.ppm $OUT/r-ref-jump.ppm || { echo "frontend: rebind: K set 
 cmp -s $OUT/r-ctrl.ppm $OUT/r-ref-none.ppm || { echo "frontend: rebind: ctrl still does something after A became K"; bad=1; }
 cmp -s $OUT/r-ref-jump.ppm $OUT/r-ref-none.ppm && { echo "frontend: rebind: the jump makes no difference to the picture: the case tells nothing"; bad=1; }
 
+# The player's keys work the lists too, not only the menu: 8 4 5 6 move, del (A) starts a game, var (B) leaves; shift
+# and ctrl, Start and Select here, do nothing. In the list 5, 8, 5: the second game; its menu: 8 to the top row, 6
+# to GAMES, del; back in the list shift and ctrl do nothing, 8 and del start the first game; then var leaves.
+keys_set() {   # keys_set DIR "ACTION:KEY,KEY ...": a program whose settings have these keys (nes_selfstore.h's area)
+    rm -rf "$1"; mkdir -p "$1"
+    cp "$ROMS/smb.nes" "$1/Mario.nes.tns"; cp "$ROMS/smb3.nes" "$1/Mario3.nes.tns"
+    python3 - "$1/NesNspire.tns" "$2" <<'PY'
+import os, struct, sys
+keys = [[113, 103], [117, 101], [119, 40], [115, 36], [122, 0], [121, 0], [2, 0], [104, 0], [0, 0], [0, 0], [102, 0],
+        [65, 106], [23, 0], [49, 0], [35, 0], [54, 0], [34, 10]]
+pad = [[1, 0], [2, 0], [3, 0], [4, 0], [6, 8], [5, 7], [14, 0], [13, 0], [0, 0], [0, 0], [15, 0], [0, 0], [10, 0], [9, 0],
+       [0, 0], [0, 0], [0, 0]]
+for word in sys.argv[2].split():
+    action, k = word.split(":")
+    keys[int(action)] = [int(x) for x in k.split(",")]
+data = bytes([14, 2, 0, 0, 0, 0, 1] + [0] * 9 + sum(keys, []) + sum(pad, []))
+area = (b"NS\x01" + bytes([len(data)]) + data).ljust(4096, b"\0")   # (no sum: as an early build left it)
+open(sys.argv[1], "wb").write(os.urandom(300000) + area + b"NESNSETS" + struct.pack("<II", 4 + len(data), 4096))
+PY
+}
+MY_KEYS="1:87,117 4:90,0 5:82,0 6:121,0 7:122,0"
+keys_set $B/calc-my-keys "$MY_KEYS"
+KEEP=1 run my-keys landscape 300 "500:5,600:-,800:8,900:-,1100:5,1200:-,1400:DEL,1500:-,6000:MENU,6100:-,6500:8,6600:-,6900:6,7000:-,7300:DEL,7700:-,8200:SHIFT,8300:-,8500:CTRL,8600:-,8700:=mk-list,8800:8,8900:-,9100:DEL,9200:-,13000:MENU,13100:-,13500:8,13600:-,13900:6,14000:-,14300:DEL,14700:-,15200:VAR,15300:-"
+[ "$(grep -c "ROM selected: " $B/calc-my-keys/zNesNspire_files/InfoNES.log)" = 2 ] || { echo "frontend: my-keys: not two games were started"; bad=1; }
+expect my-keys "ROM selected: .*Mario3.nes.tns"
+expect my-keys "ROM selected: .*Mario.nes.tns"
+expect my-keys "ROM browser exited"
+# As NesNspire comes: ctrl starts a game in the list and shift leaves it; 2 moves down, 5 is no key
+run list-ctrl landscape 300 "500:5,600:-,800:2,900:-,1100:CTRL,1200:-,3000:HOME"
+expect list-ctrl "ROM selected: .*Mario3.nes.tns"
+run list-shift landscape 300 "500:SHIFT,600:-"
+expect list-shift "ROM browser exited"
+
 # GAMES: back to the list (enter still down as it opens must not start a game), the other game, QUIT leaves.
 run games landscape 300 "$START,9000:MENU,9100:-,9500:UP,9600:-,9800:RIGHT,9900:-,10100:ENTER,10600:-,11000:=g-list,11200:DOWN,11300:-,11500:ENTER,11600:-,16000:ENTER,16100:-,19000:=g-mario3,20000:MENU,20100:-,20500:UP,20600:-,20800:RIGHT,20900:-,21100:RIGHT,21200:-,21400:=g-quit,21500:ENTER,21600:-"
 expect games "ROM selected: .*Mario3.nes.tns"
@@ -275,6 +308,16 @@ expect drive "drive asked [0-9]* times (0 inside a game): 2 folders listed, 3 fi
 have drive Mario.nes.st1.tns
 drive_same drive
 cmp -s $OUT/d-play.ppm $OUT/c-play.ppm || { echo "frontend: drive: the game from the drive is not the picture of the calculator's copy"; bad=1; }
+# The same list with the player's keys: 8 and del open the drive, del again its first folder, var goes back up, var
+# again leaves the drive's list, and once more the program.
+keys_set $B/calc-drive-keys "$MY_KEYS"
+drive_make drive-keys
+FAKE_DRIVE=$B/drive-drive-keys KEEP=1 run drive-keys landscape 300 "500:8,600:-,900:DEL,1000:-,1800:=dk-top,2000:DEL,2100:-,2800:=dk-folder,3000:VAR,3100:-,3800:=dk-top-again,4000:VAR,4100:-,4600:=dk-list,4800:VAR,4900:-"
+expect drive-keys "ROM browser exited"
+drive_same drive-keys
+cmp -s $OUT/dk-top.ppm $OUT/dk-folder.ppm && { echo "frontend: drive-keys: del (A) did not open the folder"; bad=1; }
+cmp -s $OUT/dk-top.ppm $OUT/dk-top-again.ppm || { echo "frontend: drive-keys: var (B) did not go back up"; bad=1; }
+cmp -s $OUT/dk-list.ppm $OUT/dk-top.ppm && { echo "frontend: drive-keys: var (B) did not leave the drive's list"; bad=1; }
 # A game with a battery from the drive's top (down twice: after the two folders): its battery save and its state
 # are files on the calculator; the next run finds them (the list's SRAM and STA, "SRAM loaded").
 drive_make drive-save
@@ -330,7 +373,7 @@ drive_make drive-late
 FAKE_DRIVE=$B/drive-drive-late FAKE_DRIVE_OUT=1 FAKE_DEVICES="2500:drive" run drive-late landscape 300 "300:UP,400:-,600:=t-row,700:ENTER,800:-,1200:=t-none,3000:=t-in,3500:ESC,3600:-,4000:ESC,4100:-"
 expect drive-late "devices: drive in at 25[0-9][0-9] ms"
 expect drive-late "1 folders listed"
-# No game on the calculator: the list is the drive's row alone (not "No ROM Files found"), and a game starts
+# No game on the calculator: the list is the drive's row alone (not "No games found"), and a game starts
 # from the drive.
 drive_make drive-only
 rm -rf $B/calc-drive-only; mkdir -p $B/calc-drive-only; head -c 300000 /dev/urandom > $B/calc-drive-only/NesNspire.tns
@@ -418,7 +461,7 @@ rm -rf $B/calc-zip-cut; mkdir -p $B/calc-zip-cut
 cp $B/cut.zip $B/calc-zip-cut/Cut.zip.tns; head -c 300000 /dev/urandom > $B/calc-zip-cut/NesNspire.tns
 KEEP=1 run zip-cut landscape 300 "200:=zc-list,500:ENTER,600:-,3000:HOME" 1
 expect zip-cut "The zip file is damaged: .*Cut.zip.tns"
-expect zip-cut "MSGBOX NesNspire: Failed to load ROM"
+expect zip-cut "MSGBOX NesNspire: Couldn't load this game"
 expect zip-cut "The zip file is damaged"
 expect zip-cut "Loading details: title=Cut region=Unknown mapper=-1 prg=0KB chr=0KB"
 
@@ -490,7 +533,7 @@ b = bytearray(open(sys.argv[1], 'rb').read()); b[16 + 58] = 0
 open(sys.argv[2], 'wb').write(b)" $B/fds/demo.fds $B/bad.fds
 fds_folder fds-bad $B/bad.fds Bad.fds.tns
 KEEP=1 run fds-bad landscape 300 "500:ENTER,600:-,2500:=fx-error,3500:HOME"
-expect fds-bad "Disk error 24: try another side"
+expect fds-bad "Disk error 24. Try another side."
 
 # Two games with one file name: Zelda beside the program, another game with a battery in another folder, opened
 # from the OS's list. The first has the plain names. The second one asks (FAKE_BUTTON: 1 a new save, 2 use it).
@@ -508,7 +551,7 @@ same_folder same-name
 expect same-name "SRAM path: .*/Game.nes.srm"
 d=$B/calc-same-name; F=$d/zNesNspire_files
 KEEP=1 ROM_ARG=$d/other/Game.nes.tns FAKE_BUTTON=1 run same-name landscape 300 "$OPENED"
-expect same-name "MSGBOX NesNspire: The save with this game's name was made by another game"
+expect same-name "MSGBOX NesNspire: There's already a save with this name"
 expect same-name "SRAM path: .*/Game.nes-[0-9a-f]*.srm"
 cmp -s $F/Game.nes.srm $B/same-name-first.srm || { echo "frontend: same-name: the first game's save was written over"; bad=1; }
 [ "$(ls $F/Game.nes*.srm | wc -l)" = 2 ] || { echo "frontend: same-name: not two saves"; ls $F; bad=1; }
@@ -561,7 +604,7 @@ F=$B/calc-full/zNesNspire_files; cp $F/Zelda.nes.srm $B/full-first.srm
 if chmod 555 $F && ! touch $F/x 2>/dev/null; then
     KEEP=1 run full landscape 300 "$QUICK"
     expect full "Failed to write SRAM file"
-    expect full "MSGBOX NesNspire: The game's save could not be written"
+    expect full "MSGBOX NesNspire: Couldn't save your game"
     cmp -s $F/Zelda.nes.srm $B/full-first.srm || { echo "frontend: full: the save before is gone"; bad=1; }
 fi
 chmod 755 $F

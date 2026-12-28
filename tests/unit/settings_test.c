@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include "nes_menu.h"
 #include "nes_selfstore.h"
+#include "menu_port.h"
 
 #define PROGRAM "build/unit/settings-program.bin"
 #define PROGRAM_SIZE 5000
@@ -43,9 +44,117 @@ static void poke(long at_from_end, unsigned char value) {
   fclose(f);
 }
 
+/* What a key is in the menus (nes_menu_key): the player's own keys, none of the menus'. */
+enum { UP = 113, RIGHT = 115, DOWN = 117, LEFT = 119, ENTER = 2, ESC = 104, MENU = 102, SHIFT = 121, CTRL = 122, DEL = 90,
+       TAB = 106, CLICK = 98, KEY_D = 67, KEY_S = 23, KEY_R = 33, KEY_X = 17, KEY_W = 18, KEY_A = 71, KEY_2 = 101,
+       KEY_4 = 40, KEY_5 = 87, KEY_6 = 36, KEY_8 = 103, VAR = 82, ON = 10, MINUS = 83 };
+
+static void set(nes_settings *s, int action, int k1, int k2) {
+  s->keys[action][0] = (uint8_t)k1;
+  s->keys[action][1] = (uint8_t)k2;
+}
+
+static void test_menu_keys(void) {
+  static const uint8_t own[6] = { UP, DOWN, LEFT, RIGHT, ENTER, ESC };
+  nes_settings s;
+
+  /* as NesNspire comes */
+  nes_settings_defaults(&s);
+  CHECK_EQ(nes_menu_key(&s, KEY_8), MK_UP);
+  CHECK_EQ(nes_menu_key(&s, KEY_2), MK_DOWN);
+  CHECK_EQ(nes_menu_key(&s, KEY_4), MK_LEFT);
+  CHECK_EQ(nes_menu_key(&s, KEY_6), MK_RIGHT);
+  CHECK_EQ(nes_menu_key(&s, KEY_5), -1);
+  CHECK_EQ(nes_menu_key(&s, CTRL), MK_ENTER);
+  CHECK_EQ(nes_menu_key(&s, SHIFT), MK_ESC);
+  CHECK_EQ(nes_menu_key(&s, CLICK), MK_ENTER);
+  CHECK_EQ(nes_menu_key(&s, MENU), MK_MENU);
+  CHECK_EQ(nes_menu_key(&s, KEY_S), MK_S);
+  CHECK_EQ(nes_menu_key(&s, KEY_D), MK_D);
+  CHECK_EQ(nes_menu_key(&s, DEL), MK_DEL);
+  CHECK_EQ(nes_menu_key(&s, TAB), MK_TAB);
+  CHECK_EQ(nes_menu_key(&s, KEY_R), -1);
+  CHECK_EQ(nes_menu_key(&s, ON), -1);
+  CHECK_EQ(nes_menu_key(&s, 0), -1);
+  CHECK_EQ(nes_menu_key(&s, 129), -1);
+  CHECK_EQ(nes_menu_button(&s, 1), MK_UP);
+  CHECK_EQ(nes_menu_button(&s, 5), MK_ESC);      /* the bottom button, B */
+  CHECK_EQ(nes_menu_button(&s, 6), MK_ENTER);    /* the right one, A */
+  CHECK_EQ(nes_menu_button(&s, 14), MK_ENTER);   /* Start */
+  CHECK_EQ(nes_menu_button(&s, 15), MK_MENU);    /* Home */
+  CHECK_EQ(nes_menu_button(&s, 10), -1);
+
+  /* 8 4 5 6, del for A, var for B, shift and ctrl for Start and Select */
+  set(&s, NES_ACT_DOWN, KEY_5, DOWN);
+  set(&s, NES_ACT_A, DEL, 0);
+  set(&s, NES_ACT_B, VAR, 0);
+  set(&s, NES_ACT_START, SHIFT, 0);
+  set(&s, NES_ACT_SELECT, CTRL, 0);
+  CHECK_EQ(nes_menu_key(&s, KEY_5), MK_DOWN);
+  CHECK_EQ(nes_menu_key(&s, KEY_2), -1);
+  CHECK_EQ(nes_menu_key(&s, DEL), MK_ENTER);     /* (never the menus' delete then) */
+  CHECK_EQ(nes_menu_key(&s, VAR), MK_ESC);
+  CHECK_EQ(nes_menu_key(&s, SHIFT), -1);
+  CHECK_EQ(nes_menu_key(&s, CTRL), -1);
+  CHECK_EQ(nes_menu_key(&s, ENTER), MK_ENTER);
+  CHECK_EQ(nes_menu_key(&s, ESC), MK_ESC);
+  CHECK_EQ(nes_menu_key_shown(&s, MK_D), KEY_D);
+  CHECK_EQ(nes_menu_key_shown(&s, MK_DEL), 0);
+
+  /* W A S D: saving and deleting go to the next letters */
+  nes_settings_defaults(&s);
+  set(&s, NES_ACT_UP, KEY_W, 0);
+  set(&s, NES_ACT_LEFT, KEY_A, 0);
+  set(&s, NES_ACT_DOWN, KEY_S, 0);
+  set(&s, NES_ACT_RIGHT, KEY_D, 0);
+  set(&s, NES_ACT_SAVE_STATE, 0, 0);
+  CHECK_EQ(nes_menu_key(&s, KEY_S), MK_DOWN);
+  CHECK_EQ(nes_menu_key(&s, KEY_D), MK_RIGHT);
+  CHECK_EQ(nes_menu_key(&s, UP), MK_UP);         /* (the arrows still do, set as nothing else) */
+  CHECK_EQ(nes_menu_key(&s, KEY_R), MK_S);
+  CHECK_EQ(nes_menu_key(&s, KEY_X), MK_D);
+  CHECK_EQ(nes_menu_key_shown(&s, MK_S), KEY_R);
+  /* the game's own Save state key saves in the menu too */
+  set(&s, NES_ACT_SAVE_STATE, KEY_X, 0);
+  CHECK_EQ(nes_menu_key(&s, KEY_X), MK_S);
+  CHECK_EQ(nes_menu_key(&s, KEY_R), -1);
+  CHECK_EQ(nes_menu_key_shown(&s, MK_D), MINUS);
+
+  /* no key is the menus' own: enter and esc set as something else are that; the Menu line's key closes it */
+  nes_settings_defaults(&s);
+  set(&s, NES_ACT_A, ESC, 0);
+  set(&s, NES_ACT_B, ENTER, 0);
+  set(&s, NES_ACT_MENU, KEY_X, 0);
+  CHECK_EQ(nes_menu_key(&s, ESC), MK_ENTER);
+  CHECK_EQ(nes_menu_key(&s, ENTER), MK_ESC);
+  CHECK_EQ(nes_menu_key(&s, KEY_X), MK_MENU);
+  CHECK_EQ(nes_menu_key_shown(&s, MK_ENTER), ESC);
+
+  /* nobody can set their way out: with the arrows, enter and esc given to the six in any way, or not at all (7^6),
+   * each of the six still has a key */
+  for (long n = 0; n < 7L * 7 * 7 * 7 * 7 * 7; ++n) {
+    long m = n;
+    unsigned there = 0;
+    nes_settings_defaults(&s);
+    for (int a = NES_ACT_UP; a <= NES_ACT_B; ++a, m /= 7)
+      set(&s, a, m % 7 ? own[m % 7 - 1] : 0, 0);
+    for (int k = 0; k < 6; ++k) {
+      int mk = nes_menu_key(&s, own[k]);
+      if (mk >= 0)
+        there |= 1u << mk;
+    }
+    if (there != 0x3F) {
+      CHECK_EQ(there, 0x3F);
+      printf("  with the keys %ld\n", n);
+      break;
+    }
+  }
+}
+
 int main(void) {
   nes_settings s, d, got;
 
+  test_menu_keys();
   nes_settings_defaults(&d);
   CHECK_EQ(d.volume, 14);
   CHECK_EQ(d.screen_size, 2);

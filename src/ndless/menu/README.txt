@@ -96,15 +96,9 @@ What the frontend has to implement (menu_port.h)
 
 The keys:
 
-  MK_UP MK_DOWN MK_LEFT MK_RIGHT   the touchpad's arrows, and 8 2 4 6 (as in the game)
-  MK_ENTER   enter (ctrl too if wanted: gpSP has "the keys on A and B are enter and esc too", and ctrl is the
-             NES's A; there is no MK_CTRL, so it is the port's choice)
-  MK_ESC     esc
-  MK_SHIFT   shift, the NES's B: the menu takes it as esc
-  MK_MENU    menu
-  MK_S MK_D  the letters S and D
-  MK_DEL     del
-  MK_TAB     tab (KEYS: a second key)
+  Which key is MK_UP, MK_ENTER, ... is not the frontend's to choose: nes_menu_key(settings, key) says it for each
+  calculator key and nes_menu_button(settings, button) for each of a controller's, from the player's own keys.
+  menu_port_down(mk) is whether any key or button that is mk is down.
 
 Settings > Keys also needs, after the same menu_port_poll:
 
@@ -210,7 +204,13 @@ What the keys do
 
 The menu opens on SAVES with the arrows in its tiles and RESUME picked.
 
-Anywhere: arrows repeat while held (after 0.4 s, 15 a second). esc and shift are the same key.
+Anywhere: which key is which, the player's settings say (nes_menu_key in nes_settings.c). None is the menu's own:
+the keys set as Up, Down, Left, Right, A and B in KEYS are the arrows, enter and esc below, whichever they are (H and
+J, or del and var), and the Menu line's key is menu. The arrows, enter and esc themselves work as well while they are
+not set as another of the six; a move that would have no key at all gets its own back, so nobody can set their way
+out. S saves (the game's Save state key first, then S, R, Y), D deletes or clears (D, X, -; del too), tab adds a key
+(tab, +, T): the first one of each that is free, and the band names it. A controller's buttons go the same way.
+Directions repeat while held (after 0.4 s, 15 a second).
 
 The top row (a word is the black block):
   left, right    the word before or after, going round (QUIT, right: SETTINGS)
@@ -228,9 +228,9 @@ right says where):
   S              on a state: "REPLACE SLOT N?", then saves over it and back to the game. On RESUME or SAVE: as
                  enter on SAVE.
   D, del         on a state: "DELETE SLOT N?", then deletes it; the menu stays, the band says what happened.
-                 S, D and del on a save of NesNspire 1.1 ("V1.1 SAVE"): "THIS SAVE CAN ONLY BE LOADED."
+                 S, D and del on a save of NesNspire 1.1 ("V1.1 SAVE"): "OLD V1.1 SAVE. YOU CAN ONLY LOAD IT."
   esc, menu      back to the game
-  With every slot used SAVE's band says "NO FREE SLOT: OVER SLOT N, THE OLDEST" and enter asks "REPLACE SLOT N?"
+  With every slot used SAVE's band says "FULL. REPLACES SLOT N, YOUR OLDEST" and enter asks "REPLACE SLOT N?"
   first.
   The band: the game's name on RESUME, "TO SLOT N" on SAVE, "SLOT N . 6 MIN AGO   S SAVE  D DELETE" on a state.
 
@@ -253,18 +253,19 @@ PALETTE, FPS COUNTER, QUIT), then RESET KEYS; the calculator's keypad at the rig
 does. up and down move, going round, and scroll.
   enter          then a key: the line's only key ("PRESS A KEY" while waited for; esc: nothing changes)
   tab            then a key: a second one
-  del            no key (MENU keeps one: "THE MENU KEEPS A KEY")
+  D, del         no key (MENU keeps one: "THE MENU NEEDS AT LEAST ONE KEY")
   left, right    with a controller in (menu_port_pad_name): its buttons, the whole width, set the same way
-  A key another line has: "S IS SAVE STATE" / "USE IT FOR A INSTEAD?" (KEEP picked first), then it moves. The
+  A key another line has: "S IS ALREADY USED" / "IT'S SET TO SAVE STATE. USE IT FOR A INSTEAD?" (CANCEL picked
+  first), then it moves. The
   menu's last calculator key is never taken. RESET KEYS: asked, then nes_keys_defaults.
 
 CONTROLLER: a line for each controller in, its player and USB or Bluetooth at the right; with none a sentence.
 
 BLUETOOTH: the switch and SEARCH as two tiles, the devices under them (PAIRED, then FOUND, scrolling). Arrows
 move among the tiles and down into the list; enter pairs a found device, connects or disconnects a paired one,
-stops one being paired; del forgets a paired one (asked first). It searches as it opens and every 5 s.
+stops one being paired; D or del forgets a paired one (asked first). It searches as it opens and every 5 s.
 
-A question ("NO, KEEP IT" / "DELETE"): the safe answer is picked first; any arrow picks the other; enter takes
+A question ("CANCEL" / "DELETE"): the safe answer is picked first; any arrow picks the other; enter takes
 the picked one, only once the key that asked has been let go; esc or menu is the safe answer. A message has one
 answer, OK.
 
@@ -275,7 +276,7 @@ The tests
   tests/menu/run.sh           builds the module for the PC with the sanitizers on, draws every screen and state
                               into build/menu-shots/*.png (2x) through the real code with scripted keys in
                               virtual time, and checks what nes_menu_run returns and what it asked of the host:
-                              81 cases, written out by hand from "What the keys do" above
+                              98 cases, written out by hand from "What the keys do" above
   tests/menu/run.sh --arm     also compiles with nspire-gcc and prints the size and what the module needs from
                               outside (libc's files and strings, malloc, the eight menu_port_ functions)
 

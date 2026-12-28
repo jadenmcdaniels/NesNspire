@@ -30,9 +30,9 @@ printf '#include "%s/nes_menu.h"\n#include "%s/menu_port.h"\nint main() { nes_se
 make -s -f tests/Makefile build/host/nes-host || exit 1
 SMB_IN="150:T,160:-,340:R,420:RA,450:R,520:RA,560:R,600:RA,640:R"
 for f in 100 300 420 500 560 620 700 760 820 900; do
-    [ -s $SRC/smb-$f.ppm ] || build/host/nes-host "$ROMS/smb.nes" -f $f -i "$SMB_IN" -n -p $SRC/smb-$f.ppm > /dev/null || exit 1
+    [ -s $SRC/smb-$f.ppm ] || build/host/nes-host "$ROMS/smb.nes" -f $f -i "$SMB_IN" -p $SRC/smb-$f.ppm > /dev/null || exit 1
 done
-[ -s $SRC/zelda-300.ppm ] || build/host/nes-host "$ROMS/zelda.nes" -f 300 -n -p $SRC/zelda-300.ppm > /dev/null || exit 1
+[ -s $SRC/zelda-300.ppm ] || build/host/nes-host "$ROMS/zelda.nes" -f 300 -p $SRC/zelda-300.ppm > /dev/null || exit 1
 
 # ---- the games the cases open the menu on
 # GAME: four saves. Slot 4 is 6 minutes old, slot 2 two hours, slot 1 three days, slot 7's time isn't known.
@@ -72,7 +72,7 @@ check "opens on SAVES, RESUME picked; enter resumes" "shot saves_resume saves:0;
     "${GAME[@]}" menu "shot:saves_resume enter"
 check "esc resumes" "result RESUME;$D" "${GAME[@]}" menu "esc"
 check "menu resumes" "result RESUME;$D" "${GAME[@]}" menu "menu"
-check "shift (the NES's B) is esc" "result RESUME;$D" "${GAME[@]}" menu "shift"
+check "shift (the NES's B, as NesNspire comes) goes back" "result RESUME;$D" "${GAME[@]}" menu "shift"
 check "the menu key still down from opening it does nothing until let go" "at saves:0;at saves:0;result RESUME;$D" \
     "${GAME[@]}" --held menu menu "? wait:30 ? menu"
 check "an arrow held when it opens doesn't move" "at saves:0;at saves:1;result RESUME;$D" \
@@ -241,8 +241,8 @@ check "FAST FORWARD (on MORE): Toggle; enter: Hold, kept" \
     "${GAME[@]}" menu "$M right right shot:more_ff_toggle enter shot:more_ff_hold esc esc esc"
 
 # ---- KEYS: a line each thing a key does (17), then RESET KEYS. Enter, then a key: that key is the line's only one;
-# tab, then a key: one more; del: none; esc while a key is waited for: nothing changes. A key another line has is
-# asked about ("Keep" picked first). The menu keeps a key. With a controller in, left / right: its buttons.
+# tab, then a key: one more; D or del: none; esc while a key is waited for: nothing changes. A key another line has is
+# asked about ("Cancel" picked first). The menu keeps a key. With a controller in, left / right: its buttons.
 # What a case prints after the settings: the lines whose keys aren't NesNspire's ("keys A=K1,K2 pad A=B1,B2").
 K="$S down right enter"   # KEYS, its first line (Up)
 check "KEYS: the page; up and down along the list, going round; esc back to its tile" \
@@ -265,6 +265,48 @@ check "KEYS: RESET KEYS asks; Reset puts every key back" \
 check "KEYS with a controller in: right shows its buttons; enter, then a button; a key is no button" \
     "shot keys_controller keys:0;shot keys_wait_button keys_set:4;host changed 14,2,0,0,0,0;shot keys_controller_a keys:4;at keys:4;result RESUME;${D}keys 4=122,0 pad 4=16,0;" \
     "${GAME[@]}" --pad "Xbox 360 Controller" menu "$K right shot:keys_controller down down down down enter key:50 shot:keys_wait_button pad:16 shot:keys_controller_a left ? esc esc esc"
+
+# ---- The player's own keys work the menus (nes_menu_key): the ones set as Up, Down, Left, Right, A (select) and B
+# (back), on every screen, whichever they are. What a case prints at its end: the lines that aren't NesNspire's.
+# MINE: 8 4 5 6 to move, del is A, var is B, shift Start, ctrl Select.
+MINE=(--keys "0:113,0:103,1:87,1:117,2:119,2:40,3:115,3:36,4:90,5:82,6:121,7:122")
+MINE_END="keys 1=87,117 pad 1=2,0;keys 4=90,0 pad 4=6,8;keys 5=82,0 pad 5=5,7;keys 6=121,0 pad 6=14,0;keys 7=122,0 pad 7=13,0;"
+check "my keys: 6, 5, 4 and 8 move in SAVES; del (A) loads, it doesn't delete" \
+    "at saves:2;at saves:5;at saves:4;at saves:1;at saves:2;host load 3;result LOADED;$D$MINE_END" \
+    "${GAME[@]}" "${MINE[@]}" menu "key:36 key:36 ? key:87 ? key:40 ? key:103 ? key:36 ? key:90"
+check "my keys: var (B) goes back; shift and ctrl, Start and Select now, do nothing; 2 is no key" \
+    "at saves:1;result RESUME;$D$MINE_END" "${GAME[@]}" "${MINE[@]}" menu "right shift key:122 key:101 ? key:82"
+check "my keys: the arrows, enter and esc still work; D deletes, asked first; var is no" \
+    "at saves:2;shot question_delete_my_keys dialog:0;at saves:2;result RESUME;$D$MINE_END" \
+    "${GAME[@]}" "${MINE[@]}" menu "right right ? d shot:question_delete_my_keys key:82 ? esc"
+check "my keys: a question's other answer with 6, taken with del" \
+    "at dialog:0;at dialog:1;host delete 3;at saves:2;result RESUME;$D$MINE_END" \
+    "${GAME[@]}" "${MINE[@]}" menu "key:36 key:36 d ? key:36 ? key:90 ? key:82"
+check "my keys: the top row, SETTINGS' tiles, a value changed with 4 and 6 and put back with var" \
+    "at main:1;at main:0;at Settings:0;at Settings:3;at Settings:0;host changed 15,2,0,0,0,0;host changed 16,2,0,0,0,0;host changed 15,2,0,0,0,0;host changed 14,2,0,0,0,0;at Settings:0;at main:0;result RESUME;$D$MINE_END" \
+    "${GAME[@]}" "${MINE[@]}" menu "key:103 ? key:40 ? key:87 ? key:87 ? key:103 ? key:90 key:36 key:36 key:40 key:82 ? key:82 ? key:82"
+check "my keys: MORE, CONTROLLER and ABOUT opened with del, left with var" \
+    "at Settings:5;at Controller:0;at Settings:5;at Settings:6;at More:0;at About:0;at More:4;at Settings:6;result RESUME;$D$MINE_END" \
+    "${GAME[@]}" "${MINE[@]}" menu "key:103 key:40 key:87 key:87 key:36 key:36 ? key:90 ? key:82 ? key:36 ? key:90 ? key:40 key:90 ? key:82 ? key:82 ? key:82 key:82"
+check "my keys: BLUETOOTH's page" "at Bluetooth:1;at Bluetooth:3;at Bluetooth:0;result RESUME;$D$MINE_END" \
+    "${GAME[@]}" --bt "${MINE[@]}" menu "up left down down right right right key:90 key:36 ? key:87 ? key:103 ? key:82 key:82 key:82"
+check "my keys: KEYS' page: 5 and 8 move, del sets, D clears, var leaves" \
+    "at keys:2;at keys:1;at keys_set:1;at keys:1;host changed 14,2,0,0,0,0;shot keys_cleared_my_keys keys:8;result RESUME;$D${MINE_END}" \
+    "${GAME[@]}" "${MINE[@]}" --keys "8:50" menu "$K key:87 key:87 ? key:103 ? key:90 ? esc ? key:87 key:87 key:87 key:87 key:87 key:87 key:87 d shot:keys_cleared_my_keys key:82 key:82 key:82"
+# B, H, I and J: left, right, up, down (H was the FPS counter's)
+check "B H I J move" "at saves:1;at saves:4;at saves:3;at saves:0;result RESUME;${D}keys 0=53,0 pad 0=1,0;keys 1=51,0 pad 1=2,0;keys 2=70,0 pad 2=3,0;keys 3=54,0 pad 3=4,0;keys 15=0,0 pad 15=0,0;" \
+    "${GAME[@]}" --keys "0:53,1:51,2:70,3:54,15:0" menu "key:54 ? key:51 ? key:70 ? key:53 ? enter"
+# W A S D move, so saving over a state is R's and deleting it X's, and the band says so
+WASD="keys 0=18,0 pad 0=1,0;keys 1=23,0 pad 1=2,0;keys 2=71,0 pad 2=3,0;keys 3=67,0 pad 3=4,0;keys 12=0,0 pad 12=10,0;"
+check "W A S D move; R saves over a state, X deletes it" \
+    "at saves:3;at saves:4;shot saves_wasd saves:3;at dialog:0;at saves:3;at dialog:0;at saves:3;result RESUME;$D$WASD" \
+    "${GAME[@]}" --keys "0:18,1:23,2:71,3:67,12:0" menu "s ? d ? key:71 shot:saves_wasd key:33 ? esc ? key:17 ? esc ? esc"
+check "a key just set as Down doesn't move while it is still held; then it does" \
+    "host changed 14,2,0,0,0,0;at keys:1;at keys:2;result RESUME;${D}keys 1=67,0 pad 1=2,0;" \
+    "${GAME[@]}" menu "$K down enter +d wait:60 ? -d wait:3 d ? esc esc esc"
+check "a controller's A and B, as they are set: the bottom button selects, the right one goes back" \
+    "at saves:0;host load 3;result LOADED;${D}keys 4=122,0 pad 4=5,0;keys 5=121,0 pad 5=6,0;" \
+    "${GAME[@]}" --pad "Test pad" --buttons 5,6 menu "pad:4 pad:3 ? pad:4 pad:4 pad:5"
 
 # ---- CONTROLLER: the controllers that are in, a line each; with none, what to do
 check "CONTROLLER: none" "shot controller_none Controller:0;at Settings:5;result RESUME;$D" \

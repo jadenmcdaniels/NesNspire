@@ -27,7 +27,7 @@ __attribute__(( unused )) static const char *InfoNES_ReadDiskImage( const BYTE *
   if ( memcmp( pbyImage, "FDS\x1a", 4 ) == 0 )
   {
     if ( nSize < 16 )
-      return "Disk image is cut short";
+      return "This disk image is incomplete";
     nSides = pbyImage[ 4 ];
     pbyImage += 16;
     nSize -= 16;
@@ -36,7 +36,7 @@ __attribute__(( unused )) static const char *InfoNES_ReadDiskImage( const BYTE *
   if ( nSides == 0 )
     nSides = nHave;
   if ( nHave == 0 || nSides > nHave )
-    return "Disk image is cut short";
+    return "This disk image is incomplete";
   if ( nSides > DISK_MAX_SIDES )
     return "Disk image has too many sides";
   if ( memcmp( pbyImage, "\x01*NINTENDO-HVC*", 15 ) != 0 )
@@ -106,7 +106,7 @@ __attribute__(( unused )) static const char *InfoNES_ReadRomImage( const BYTE *p
   /* The file has to hold all the header promises */
   if ( !pszError &&
        nSize < sizeof NesHeader + ( ( NesHeader.byInfo1 & 4 ) ? 512 : 0 ) + nRom + nVRom )
-    pszError = "ROM file is cut short";
+    pszError = "This ROM file is incomplete";
 
   /* Trainer */
   if ( !pszError && ( NesHeader.byInfo1 & 4 ) )

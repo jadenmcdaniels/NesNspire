@@ -28,6 +28,7 @@ the cable); dev_log.c with NesNspire's file names, build text and two sentences 
   header names (common.h, nspire.h, nspire_link.h ...); each compat header is one line including dev_compat.h.
 - `dev_host.c/.h`: the clock, the keys, the files' names (in NesNspire's files folder, My Documents/zNesNspire_files,
   which the frontend makes and gives as devices_host.folder; gpSP's `gpsp_` names become `nesnspire_`), the message line, the exit marker, over `../nes_platform.h`.
+- `dev_words.c/.h`: what gpSP's files say on the screen, in NesNspire's words (the files themselves stay as they are).
 - `devices_nspire.c`: nes_devices.h, calling the layer in gpSP's order (each part names gpSP's place).
 - `dev_exit_wraps.c`: `--wrap=abort` and `--wrap=nspire_os_backstop_arm` (after PocketSNES's).
 - `../nes_sound.c`: the NES's five channels into the ring of stereo frames the layer's mixer reads.

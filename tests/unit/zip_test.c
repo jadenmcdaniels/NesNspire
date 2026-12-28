@@ -24,7 +24,7 @@ static void *test_malloc(size_t n) {
 #define M_NO_GAME "There is no game in the zip file"
 #define M_NOT_READ "The zip file is a zip64 one or in several parts"
 #define M_ENCRYPTED "The game in the zip file is encrypted"
-#define M_METHOD "The game in the zip file is packed in a way that cannot be read"
+#define M_METHOD "This kind of zip file isn't supported"
 #define M_EMPTY "The game in the zip file is empty"
 #define M_TOO_BIG "The game in the zip file is too big"
 #define M_CHECKSUM "The game in the zip file is damaged (its checksum is wrong)"

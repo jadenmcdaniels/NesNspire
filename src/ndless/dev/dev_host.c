@@ -14,6 +14,7 @@
 #include "../nes_platform.h"
 #include "../nes_devices.h"
 #include "dev_host.h"
+#include "dev_words.h"
 
 const struct devices_host *dev_host;
 static char dev_folder[300];
@@ -194,14 +195,14 @@ static int osd_on;
 
 void dev_osd_show(const char *text)
 {
-  unsigned ms = 1000u + 70u * (unsigned)strlen(text);   /* (menu/nes_osd.c's time for a message) */
+  unsigned ms = 1000u + 70u * (unsigned)strlen(dev_words(text));   /* (menu/nes_osd.c's time for a message) */
 
   snprintf(osd_text, sizeof(osd_text), "%s", text);
   osd_at = nspire_ticks();
   osd_for = (ms < 2000u ? 2000u : ms) * (NSPIRE_TICK_HZ / 8) / 125;
   osd_on = 1;
   if (dev_host && dev_host->message)
-    dev_host->message(osd_text);
+    dev_host->message(dev_words(osd_text));   /* (osd_text stays gpSP's: its files look for their own words) */
 }
 
 const char *nspire_osd_visible(void)

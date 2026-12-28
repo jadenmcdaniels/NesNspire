@@ -3,6 +3,7 @@
 
 #include "nes_selfstore.h"
 #include "nes_menu.h"
+#include "menu_port.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -156,7 +157,8 @@ const char *nes_pad_name(int button)
  * the README's table says, a controller's by the places of its buttons (a NES pad's B left of its A) */
 enum { K_ENTER = 2, K_ON = 10, K_S = 23, K_Q = 34, K_P = 35, K_L = 49, K_H = 54, K_F = 65, K_MENU = 102,
        K_ESC = 104, K_TAB = 106, K_UP = 113, K_RIGHT = 115, K_DOWN = 117, K_LEFT = 119, K_SHIFT = 121,
-       K_CTRL = 122, K_2 = 101, K_4 = 40, K_6 = 36, K_8 = 103 };
+       K_CTRL = 122, K_2 = 101, K_4 = 40, K_6 = 36, K_8 = 103, K_CLICK = 98, K_D = 67, K_DEL = 90, K_MINUS = 83,
+       K_PLUS = 99, K_R = 33, K_T = 22, K_X = 17, K_Y = 7 };
 enum { P_UP = 1, P_DOWN, P_LEFT, P_RIGHT, P_SOUTH, P_EAST, P_WEST, P_NORTH, P_L1, P_R1, P_L2, P_R2, P_SELECT,
        P_START, P_HOME };
 static const uint8_t default_keys[NES_ACTIONS][2 * NES_KEY_SLOTS] = {
@@ -201,6 +203,138 @@ static int keys_valid(const nes_settings *s)
       if ((s->keys[a][k] && !nes_key_name(s->keys[a][k])) || (s->pad[a][k] && !nes_pad_name(s->pad[a][k])))
         return 0;
   return 1;
+}
+
+/* ---- What a key is in the menus (nes_menu.h) ----
+ * The six a menu cannot do without: the action whose keys they are, and NesNspire's own key and button for each. */
+enum { MOVES = 6 };
+static const struct { uint8_t action, mk, own[2]; } moves[MOVES] = {
+  { NES_ACT_UP, MK_UP, { K_UP, P_UP } },          { NES_ACT_DOWN, MK_DOWN, { K_DOWN, P_DOWN } },
+  { NES_ACT_LEFT, MK_LEFT, { K_LEFT, P_LEFT } },  { NES_ACT_RIGHT, MK_RIGHT, { K_RIGHT, P_RIGHT } },
+  { NES_ACT_A, MK_ENTER, { K_ENTER, P_START } },  { NES_ACT_B, MK_ESC, { K_ESC, P_SOUTH } },
+};
+
+static const uint8_t *slots(const nes_settings *s, int pad, int action)
+{
+  return pad ? s->pad[action] : s->keys[action];
+}
+
+static int has(const uint8_t *slot, int k)
+{
+  return k && (slot[0] == k || slot[1] == k);
+}
+
+/* The move whose own key k is, -1. */
+static int own_of(int pad, int k)
+{
+  int i;
+  for (i = 0; i < MOVES; i++)
+    if (moves[i].own[pad] == k)
+      return i;
+  return -1;
+}
+
+/* The move k does: one that has its own key back (back: a bit each), else the one k is set as, else its own. */
+static int move_with(const nes_settings *s, int pad, int k, unsigned back)
+{
+  int i, own = own_of(pad, k);
+  if (own >= 0 && (back >> own & 1))
+    return own;
+  for (i = 0; i < MOVES; i++)
+    if (has(slots(s, pad, moves[i].action), k))
+      return i;
+  return own;
+}
+
+static int move_of(const nes_settings *s, int pad, int k)
+{
+  unsigned back = 0, before;
+  int i;
+  if (k <= 0)
+    return -1;
+  /* a move no key is left for (its own is set as another's, and it has none set) gets its own key back; that can
+   * leave another without one, so until all six have one */
+  do
+  {
+    before = back;
+    for (i = 0; i < MOVES; i++)
+    {
+      const uint8_t *b = slots(s, pad, moves[i].action);
+      if (move_with(s, pad, moves[i].own[pad], back) != i && (!b[0] || move_with(s, pad, b[0], back) != i) &&
+          (!b[1] || move_with(s, pad, b[1], back) != i))
+        back |= 1u << i;
+    }
+  } while (back != before);
+  return move_with(s, pad, k, back);
+}
+
+/* The letters that save, delete and add a key, by what is free: S and D may be the player's Down and Right. */
+static int letter_free(const nes_settings *s, int k)
+{
+  return k && k != K_CLICK && k != K_MENU && !has(s->keys[NES_ACT_MENU], k) && move_of(s, 0, k) < 0;
+}
+
+static int letter_of(const nes_settings *s, int mk)
+{
+  /* (saving: the game's own Save state key first) */
+  const uint8_t save[] = { s->keys[NES_ACT_SAVE_STATE][0], s->keys[NES_ACT_SAVE_STATE][1], K_S, K_R, K_Y };
+  static const uint8_t del[] = { K_D, K_X, K_MINUS }, add[] = { K_TAB, K_PLUS, K_T };
+  const uint8_t *list = mk == MK_S ? save : mk == MK_D ? del : add;
+  int n = mk == MK_S ? 5 : 3, i;
+  int saves = mk == MK_S ? 0 : letter_of(s, MK_S);
+  for (i = 0; i < n; i++)
+    if (list[i] != saves && letter_free(s, list[i]))
+      return list[i];
+  return 0;
+}
+
+int nes_menu_key(const nes_settings *s, int key)
+{
+  int m;
+  if (key <= 0 || key > 128)
+    return -1;
+  m = move_of(s, 0, key);
+  if (m >= 0)
+    return moves[m].mk;
+  if (key == K_MENU || has(s->keys[NES_ACT_MENU], key))
+    return MK_MENU;
+  if (key == K_CLICK)
+    return MK_ENTER;
+  if (key == letter_of(s, MK_S))
+    return MK_S;
+  if (key == letter_of(s, MK_D))
+    return MK_D;
+  if (key == letter_of(s, MK_TAB))
+    return MK_TAB;
+  return key == K_DEL ? MK_DEL : -1;
+}
+
+int nes_menu_button(const nes_settings *s, int button)
+{
+  int m = move_of(s, 1, button);
+  if (m >= 0)
+    return moves[m].mk;
+  if (button > 0 && (button == P_HOME || has(s->pad[NES_ACT_MENU], button)))
+    return MK_MENU;
+  return button == P_EAST ? MK_ENTER : -1;
+}
+
+int nes_menu_key_shown(const nes_settings *s, int mk)
+{
+  static const uint8_t usual[MK_COUNT] = { K_UP, K_DOWN, K_LEFT, K_RIGHT, K_ENTER, K_ESC, K_MENU, K_S, K_D, K_DEL, K_TAB };
+  int k;
+  if (mk < 0 || mk >= MK_COUNT)
+    return 0;
+  if (nes_menu_key(s, usual[mk]) == mk)
+    return usual[mk];
+  /* (the player's own key before the touchpad's click) */
+  for (k = 0; k < MOVES; k++)
+    if (moves[k].mk == mk && s->keys[moves[k].action][0])
+      return s->keys[moves[k].action][0];
+  for (k = 1; k <= 128; k++)
+    if (key_names[k] && nes_menu_key(s, k) == mk)
+      return k;
+  return 0;
 }
 
 /* ---- The settings (nes_menu.h) ----

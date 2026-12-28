@@ -44,7 +44,7 @@ static const struct { const char *name; int key; } names[] = {
   { "UP", PK_UP }, { "DOWN", PK_DOWN }, { "LEFT", PK_LEFT }, { "RIGHT", PK_RIGHT }, { "ENTER", PK_ENTER },
   { "ESC", PK_ESC }, { "MENU", PK_MENU }, { "HOME", PK_HOME }, { "S", PK_S }, { "L", PK_L }, { "P", PK_P },
   { "D", PK_D }, { "DEL", PK_DEL }, { "TAB", PK_TAB }, { "SHIFT", PK_SHIFT }, { "CTRL", PK_CTRL },
-  { "2", PK_2 }, { "4", PK_4 }, { "6", PK_6 }, { "8", PK_8 }, { "K", 50 }, { "F", 65 },   /* (K: a key nothing has at first; F: fast forward) */
+  { "2", PK_2 }, { "4", PK_4 }, { "6", PK_6 }, { "8", PK_8 }, { "5", 87 }, { "VAR", 82 }, { "K", 50 }, { "F", 65 },   /* (K: a key nothing has at first; F: fast forward) */
 };
 
 static void script_read(const char *s)

@@ -71,7 +71,7 @@ const char *drive_list_read(const char *folder) {
   drive_list_free();
   if (devices_drive_list(folder, keep, &result) != 0) {
     drive_list_free();
-    return "This folder of the USB drive can't be read";
+    return "Can't read this folder";
   }
   if (result != READ_OK) {
     drive_list_free();

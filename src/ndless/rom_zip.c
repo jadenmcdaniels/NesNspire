@@ -120,7 +120,7 @@ static const char *open_game(const rom_zip_file *zip, const zip_game *game, size
   if (game->flags & 1)
     return "The game in the zip file is encrypted";
   if (game->method != 0 && game->method != 8)
-    return "The game in the zip file is packed in a way that cannot be read";
+    return "This kind of zip file isn't supported";
   if (game->size == 0xffffffff || game->packed == 0xffffffff || game->header_at == 0xffffffff)
     return not_read;
   if (game->size == 0)

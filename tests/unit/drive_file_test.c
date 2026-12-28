@@ -1,4 +1,4 @@
-// unit-sources: src/ndless/dev/dev_drive.c src/ndless/dev/nspire_drive.c tests/unit/fake_usbms.c
+// unit-sources: src/ndless/dev/dev_drive.c src/ndless/dev/dev_words.c src/ndless/dev/nspire_drive.c tests/unit/fake_usbms.c
 // unit-flags: -DNSPIRE_HOST -Isrc/ndless -Isrc/ndless/dev -Ithird_party/nspire-usbms
 /* The USB flash drive as the frontend has it (nes_devices.h's devices_drive_* in src/ndless/dev/dev_drive.c, over
  * gpSP's nspire_drive.c and a drive made of memory: fake_usbms.h): its states from plug to pull, what asks the

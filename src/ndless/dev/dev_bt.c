@@ -7,6 +7,7 @@
 #include "nspire_bluetooth.h"
 #include "nspire_bt_glue.h"
 #include "nes_devices.h"
+#include "dev_words.h"
 #include "menu/nes_menu.h"
 #include <stdio.h>
 #include <string.h>
@@ -63,6 +64,22 @@ static int op_devices(nes_bt_device *out, int max)
   return n;
 }
 
+/* (the page asks for both before it draws: one's words are kept while the other's are made) */
+static const char *op_status(void)
+{
+  static char text[96];
+  const char *said = dev_words(nspire_bt->status());
+  if (!said)
+    return NULL;
+  snprintf(text, sizeof(text), "%s", said);
+  return text;
+}
+
+static const char *op_why_not(const char *address)
+{
+  return dev_words(nspire_bt->why_not(address));
+}
+
 const struct nes_bt_ops *devices_bluetooth(void)
 {
   static nes_bt_ops ops;
@@ -78,9 +95,9 @@ const struct nes_bt_ops *devices_bluetooth(void)
   ops.pair = nspire_bt->pair;
   ops.connect = nspire_bt->connect;
   ops.forget = nspire_bt->forget;
-  ops.status = nspire_bt->status;
+  ops.status = nspire_bt->status ? op_status : NULL;
   ops.stop = nspire_bt->stop;
-  ops.why_not = nspire_bt->why_not;
+  ops.why_not = nspire_bt->why_not ? op_why_not : NULL;
   ops.switching = nspire_bt->switching;
   return &ops;
 }

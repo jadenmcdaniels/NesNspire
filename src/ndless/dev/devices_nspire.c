@@ -31,6 +31,7 @@
 #include "ua_os.h"
 #include "dev_pace.h"
 #include "dev_host.h"
+#include "dev_words.h"
 #include "../pacer.h"
 #include "menu/nes_menu.h"
 
@@ -112,12 +113,12 @@ int devices_sound_playing(void)
 const char *devices_sound_status(void)
 {
   if (!driver_started)
-    return "No timer: no USB sound";
+    return "USB sound isn't available.";
 #ifndef NSPIRE_NO_BT
   if (nspire_bt_live && nspire_bt_glue_headphones() && nspire_bt_glue_headphones_name())
     return nspire_bt_glue_headphones_name();
 #endif
-  return nspire_audio_summary();
+  return dev_words(nspire_audio_summary());
 }
 
 /* ---- the key read (in:161-201 keys_poll) ---- */
@@ -206,12 +207,12 @@ const char *devices_pad_status(void)
   int s;
 
   if (!driver_started)
-    return "No timer: no USB controllers";
+    return "USB controllers aren't available.";
   for (s = 0; s < SRCS; s++)
     if (src_player[s] == 0 || src_player[s] == 1)
       name[src_player[s]] = s < SRC_BT0 ? nspire_usbpad_slot_name(s) : nspire_bt_glue_slot_name(s - SRC_BT0);
   if (!pads_in)
-    return "A USB controller plays too: plug one in";
+    return "No controller connected.";
   if (name[0] && name[1])
     snprintf(text, sizeof(text), "1: %.40s  2: %.40s", name[0], name[1]);
   else
@@ -281,7 +282,7 @@ static int replug_said;
 
 static const char *replug_text(void)
 {
-  return nspire_os_cx2() ? "Unplug the OTG adapter and plug it in again" : ARB_REPLUG_TEXT;
+  return nspire_os_cx2() ? "Unplug the OTG adapter and plug it back in" : ARB_REPLUG_TEXT;
 }
 
 void devices_frame(int mode)
@@ -330,10 +331,10 @@ const char *devices_drive_status(void)
   enum drive_state st = nspire_drive_state();
 
   if (st == DRIVE_OFF && !driver_started)
-    return "No timer: no USB drive";
+    return "USB drives aren't available.";
   if (st == DRIVE_NONE && dev_link_before_driver() && nspire_usb_plugged() > 0)
     return replug_text();
-  return nspire_drive_summary();
+  return dev_words(nspire_drive_summary());
 }
 
 /* g:1268 nspire_frameskip_begin_frame's first part: USB sound's OS time (a window or a sleep now if its queue

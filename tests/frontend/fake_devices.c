@@ -564,7 +564,7 @@ uint32_t devices_pad(int player)
 const char *devices_pad_status(void)
 {
   return pad_in[0] && pad_in[1] ? "1: Test pad  2: Test pad" : pad_in[0] ? "Controller 1: Test pad" :
-         pad_in[1] ? "Controller 2: Test pad" : "A USB controller plays too: plug one in";
+         pad_in[1] ? "Controller 2: Test pad" : "No controller connected.";
 }
 
 int devices_controllers(struct nes_pad_line *out, int max)

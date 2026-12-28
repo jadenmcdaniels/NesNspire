@@ -129,7 +129,7 @@ const char *rom_source_read(const char *path, uint8_t **image, size_t *size) {
   *size = 0;
   raw_file *f = raw_open(path);
   if (!f)
-    return "The file cannot be opened";
+    return "Can't open the file";
   rom_zip_file zip;
   uint8_t head[4];
   size_t head_n;

@@ -51,6 +51,14 @@ void nes_keys_defaults(nes_settings *s);
 const char *nes_key_name(int key);
 /* A controller button's (1 + its bit) name: by its place, as the pad library has it ("Bottom", "L1", "Start"). */
 const char *nes_pad_name(int button);
+/* What a calculator key, or a controller's button, is in the menus: menu_port.h's MK_*, -1 nothing. No key is the
+ * menus' own: the ones set as Up, Down, Left, Right, A (select) and B (back) in Settings > Keys are those here too,
+ * whichever they are, and the Menu line's closes the menu. The arrows, enter and esc do it as well while they are
+ * not set as another of the six, and always when nothing else would (nobody can set their way out of the menus). */
+int nes_menu_key(const nes_settings *s, int key);
+int nes_menu_button(const nes_settings *s, int button);
+/* The key to name on the screen for mk (enter, esc, S, D, ... while they are it; else one that is), 0: none is. */
+int nes_menu_key_shown(const nes_settings *s, int mk);
 
 /* Bluetooth, for Settings > Bluetooth (gpSP's page: its nspire_bluetooth.h, said again here so that the menu needs
  * nothing of the device layer): what is paired and what a search heard, and what the page can ask. */

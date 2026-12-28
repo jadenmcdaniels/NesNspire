@@ -51,7 +51,7 @@ AR := arm-none-eabi-ar
 DEV_O3 := nspire_audio
 DEV_O2 := nspire_os nspire_usbport nspire_arbiter nspire_padstatus nspire_usbpad_glue dev_pace dev_host \
           dev_link_stub devices_nspire
-DEV_OS := nspire_exit nspire_padlog nspire_usbcycle nspire_usbquiet nspire_bt_glue nspire_bt_page dev_bt dev_log \
+DEV_OS := nspire_exit nspire_padlog nspire_usbcycle nspire_usbquiet nspire_bt_glue nspire_bt_page dev_bt dev_log dev_words \
           dev_exit_wraps
 DEV_OBJS := $(addprefix $(DEV)/,$(addsuffix .o,$(DEV_O3) $(DEV_O2) $(DEV_OS))) \
             $(DEV)/audio_pcm.o $(DEV)/audio_uac.o $(DEV)/audio_os.o

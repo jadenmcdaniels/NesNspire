@@ -63,9 +63,17 @@ static int any_key_down(void)
   return 0;
 }
 
-/* Arrows move and repeat while held: after 0.4 s, 15 times a second. enter does, esc goes back, and so does the
- * key on the NES's B (shift): gpSP's rule, "the keys on A and B are enter and esc too" (A's, ctrl, is the
- * port's to give as MK_ENTER). */
+/* Every key down now does nothing until it has been let go: as the menu opens, and after a key was given another
+ * job (the key just set as Up would move the arrows at once). */
+static void keys_let_go_first(void)
+{
+  int k;
+  for (k = 0; k < MK_COUNT; k++)
+    stale[k] = (uint8_t)(menu_port_down(k) != 0);
+}
+
+/* The directions move and repeat while held: after 0.4 s, 15 times a second. Which keys they are, and which ones
+ * select (MK_ENTER) and go back (MK_ESC), the player's own keys say: nes_menu_key. */
 static int get_input(void)
 {
   int direction = A_NONE;
@@ -74,11 +82,11 @@ static int get_input(void)
   keys_poll();
   if (key_pressed(MK_ENTER))
     return A_SELECT;
-  if (key_pressed(MK_ESC) || key_pressed(MK_SHIFT))
+  if (key_pressed(MK_ESC))
     return A_BACK;
   if (key_pressed(MK_MENU))
     return A_EXIT;
-  if (key_pressed(MK_DEL))
+  if (key_pressed(MK_DEL) || key_pressed(MK_D))
     return A_CLEAR;
 
   if (key_down(MK_UP))
@@ -252,6 +260,39 @@ static void states_read(void)
     saves_picked = TILE_STATES + state_count - 1;
 }
 
+/* The band's key hints, a key and what it does each: the key named is the one that does it now. */
+#define HINT_SIDES (-1)   /* (left and right) */
+struct hint
+{
+  int mk;
+  const char *what;   /* NULL ends the list */
+};
+static const char *const *hints(const struct hint *h)
+{
+  static const char *pairs[2 * 4 + 1];
+  static char keys[4][12];
+  int n = 0;
+  for (; h->what && n < 4; h++)
+  {
+    if (h->mk == HINT_SIDES)
+      pairs[2 * n] = UI_ARROW_L UI_ARROW_R;
+    else
+    {
+      int k = nes_menu_key_shown(host->settings, h->mk);
+      if (!k && h->mk == MK_D)
+        k = nes_menu_key_shown(host->settings, MK_DEL);
+      if (!k)
+        continue;
+      snprintf(keys[n], sizeof(keys[n]), "!%s", nes_key_name(k));
+      pairs[2 * n] = keys[n];
+    }
+    pairs[2 * n + 1] = h->what;
+    n++;
+  }
+  pairs[2 * n] = NULL;
+  return pairs;
+}
+
 /* The slot Save saves to: the first free one; -1 when every slot holds a save. */
 static int save_target(void)
 {
@@ -280,7 +321,7 @@ static const uint16_t *state_picture(int i)
 
 static void saves_draw(void)
 {
-  static const char *const state_keys[] = { "S", "Save", "D", "Delete", NULL };
+  static const struct hint state_keys[] = { { MK_S, "Save" }, { MK_D, "Delete" }, { 0, NULL } };
   /* (static: 500 bytes that needn't be on the stack; one menu is open at a time) */
   static struct ui_saves_view v;
   int count = TILE_STATES + state_count, r;
@@ -300,7 +341,7 @@ static void saves_draw(void)
   v.picked = saves_picked;
   v.status = status;
   v.picked_ms = ms_since(moved_at);
-  v.keys = saves_picked >= TILE_STATES && !states[saves_picked - TILE_STATES].read_only ? state_keys : NULL;
+  v.keys = saves_picked >= TILE_STATES && !states[saves_picked - TILE_STATES].read_only ? hints(state_keys) : NULL;
   for (r = 0; r < UI_SAVES_TILES && saves_top + r < count; r++)
   {
     struct ui_save_tile *t = &v.tiles[r];
@@ -320,7 +361,7 @@ static void saves_draw(void)
       if (to >= 0)
         snprintf(t->band, sizeof(t->band), "To slot %d", to + 1);
       else if (oldest_slot() >= 0)
-        snprintf(t->band, sizeof(t->band), "No free slot: over slot %d, the oldest", oldest_slot() + 1);
+        snprintf(t->band, sizeof(t->band), "Full. Replaces slot %d, your oldest", oldest_slot() + 1);
       else
         snprintf(t->band, sizeof(t->band), "No save slots");
     }
@@ -346,7 +387,7 @@ static int save_to(int slot)
 {
   if (slot >= 0 && host->slot_save && host->slot_save(slot, resume_thumb) == 0)
     return 1;
-  tell("Couldn't save", "The save wasn't written. The calculator may be full: delete a file, then try again.");
+  tell("Couldn't save", "Your calculator might be full. Delete a file and try again.");
   states_read();
   return 0;
 }
@@ -367,8 +408,8 @@ static int save_new(void)
     return 0;
   }
   snprintf(title, sizeof(title), "Replace slot %d?", to + 1);
-  snprintf(text, sizeof(text), "Every slot is used. The oldest save, slot %d, is lost. You can't undo this.", to + 1);
-  return ask(title, text, "No, keep it", "Replace") && save_to(to);
+  snprintf(text, sizeof(text), "All slots are full. This will erase your oldest save, slot %d.", to + 1);
+  return ask(title, text, "Cancel", "Replace") && save_to(to);
 }
 
 /* S on a state: saved over it, asked first. */
@@ -376,8 +417,8 @@ static int save_over(int slot)
 {
   char title[32], text[80];
   snprintf(title, sizeof(title), "Replace slot %d?", slot + 1);
-  snprintf(text, sizeof(text), "The save in slot %d is lost. You can't undo this.", slot + 1);
-  return ask(title, text, "No, keep it", "Replace") && save_to(slot);
+  snprintf(text, sizeof(text), "This will erase the save in slot %d.", slot + 1);
+  return ask(title, text, "Cancel", "Replace") && save_to(slot);
 }
 
 /* D or del on a state: deleted, asked first; the arrows stay where they were. */
@@ -385,9 +426,9 @@ static void delete_state(int slot)
 {
   char title[32];
   snprintf(title, sizeof(title), "Delete slot %d?", slot + 1);
-  if (!ask(title, "It is gone for good. You can't undo this.", "No, keep it", "Delete"))
+  if (!ask(title, "You can't undo this.", "Cancel", "Delete"))
   {
-    snprintf(status, sizeof(status), "Nothing deleted.");
+    snprintf(status, sizeof(status), "Not deleted.");
     return;
   }
   if (host->slot_delete && host->slot_delete(slot) == 0)
@@ -432,17 +473,17 @@ static int saves_key(int a)
   {
     if (host->slot_load && host->slot_load(slot) == 0)
       return NES_MENU_LOADED;
-    tell("That save can't be loaded", "The save is damaged, or it is another game's. The game goes on.");
+    tell("Can't load this save", "It's damaged or from a different game.");
     states_read();
   }
-  else if (read_only && (a == A_CLEAR || key_pressed(MK_S) || key_pressed(MK_D)))
-    snprintf(status, sizeof(status), "This save can only be loaded.");
+  else if (read_only && (a == A_CLEAR || key_pressed(MK_S)))
+    snprintf(status, sizeof(status), "Old v1.1 save. You can only load it.");
   else if (key_pressed(MK_S))
   {
     if (save_over(slot))
       return NES_MENU_RESUME;
   }
-  else if (a == A_CLEAR || key_pressed(MK_D))
+  else if (a == A_CLEAR)
   {
     if (on_state)
       delete_state(slot);
@@ -574,29 +615,29 @@ static void set_text(int i, char *out, size_t size)
 /* The band: the picked tile's one sentence, where its name and value can't say what it does. */
 static const char *set_help(int i)
 {
-  static const char *const screen[3] = { "The NES's own pixels, with a border.", "The NES's true 4:3 shape. Bars at the sides.",
-                                         "Fills the screen. A little wider." };
-  static const char *const skip[5] = { "Skips frames only when the game runs slow.", "Every frame is drawn.",
-                                       "Every 2nd frame is drawn.", "Every 3rd frame is drawn.",
-                                       "Every 4th frame is drawn." };
+  static const char *const screen[3] = { "Original size with a black border.", "Normal TV shape with bars on the sides.",
+                                         "Stretched to fill the whole screen." };
+  static const char *const skip[5] = { "Skips frames only if the game slows down.", "Never skips frames.",
+                                       "Shows 1 out of every 2 frames.", "Shows 1 out of every 3 frames.",
+                                       "Shows 1 out of every 4 frames." };
   const uint8_t *p = set_value(i);
   int v = p ? *p : 0;
 
   switch (i)
   {
-    case SET_VOLUME: return host && host->sound_status && host->sound_status() ? host->sound_status() : "Needs a USB sound adapter";
+    case SET_VOLUME: return host && host->sound_status && host->sound_status() ? host->sound_status() : "Plug in a USB audio adapter for sound.";
     case SET_SCREEN: return screen[v < 3 ? v : 2];
     case SET_FRAMESKIP: return skip[v < 5 ? v : 0];
-    case SET_PALETTE: return v ? "The colours of an NTSC television." : "InfoNES's own colours.";
-    case SET_EDGES: return v ? "Hides the top and bottom 8 lines, as a TV did." : "All 240 lines, the top and bottom 8 too.";
-    case SET_KEYS: return "What each key and button does.";
+    case SET_PALETTE: return v ? "Colors like an old NTSC TV." : "Standard colors.";
+    case SET_EDGES: return v ? "Hides the top and bottom edges, like a TV." : "Shows the whole picture.";
+    case SET_KEYS: return "Change what each key does.";
     case SET_CONTROLLER: return host && host->keys_status ? host->keys_status() : NULL;
-    case SET_RESET: return "Starts the game again from its first screen.";
-    case SET_DISK: return "Enter: next side. Auto when the game asks.";
-    case SET_BLUETOOTH: return "Controllers and headphones by a USB dongle.";
-    case SET_MODE: return v ? "The picture as the menu is drawn. Slower." : "The screen's 8-bit mode. Faster.";
-    case SET_MORE: return "Frameskip, edges, fast forward, reset, about.";
-    case SET_FF: return v ? "Fast forward while its key is held." : "Its key turns fast forward on, then off.";
+    case SET_RESET: return "Restarts the game.";
+    case SET_DISK: return "Switches disk sides. Usually automatic.";
+    case SET_BLUETOOTH: return "Connect controllers and headphones.";
+    case SET_MODE: return v ? "Slower. Use it if the screen looks wrong." : "Best speed.";
+    case SET_MORE: return "Frameskip, fast forward, reset, and more.";
+    case SET_FF: return v ? "Hold the key to fast forward." : "Press once to start, again to stop.";
     default: return NULL;
   }
 }
@@ -648,7 +689,8 @@ static void settings_draw(void)
  * key is the line's (its only one); tab, then a key: a key more (two at the most); del: none. A key another line
  * has: asked first, and that line loses it. With a controller in, left and right switch to its buttons (the same
  * lines, set the same way) and back. Esc while a key is waited for: nothing changes (esc itself can't be set).
- * The menu always keeps a key on the calculator. The menus' own keys (the arrows, enter, esc) don't change. */
+ * The menu always keeps a key on the calculator. The keys set as Up, Down, Left, Right, A and B work the menus too
+ * (nes_menu_key). */
 
 #define KEY_ESC 104            /* (the keypad's numbers: nes_platform.h's PK_ESC) */
 #define KEY_MENU 102
@@ -755,14 +797,12 @@ static int key_capture(struct ui_controls_view *v, int pad, int action)
     {
       /* the other kind: said, and the wait goes on */
       if (k || b)
-        snprintf(band, sizeof(band), pad ? "Use a button on the controller" : "Use a key on the calculator");
+        snprintf(band, sizeof(band), pad ? "Press a button on the controller" : "Press a key on the calculator");
       continue;
     }
     v->capturing = 0;
     v->band = NULL;
-    /* (the key taken may be one of the menu's too, an arrow: it does nothing here until it is let go) */
-    for (b = 0; b < MK_COUNT; b++)
-      stale[b] = (uint8_t)(menu_port_down(b) != 0);
+    keys_let_go_first();   /* (the key taken may be one of the menu's too) */
     return k;
   }
 }
@@ -778,13 +818,13 @@ static void key_set(int pad, int action, int k, int add)
     char title[48], text[96], use[32];
     if (!pad && other == NES_ACT_MENU && key_count(0, NES_ACT_MENU) == 1)
     {
-      snprintf(status, sizeof(status), "%s is the menu's only key.", slot_name(0, k));
+      snprintf(status, sizeof(status), "%s is your only menu key.", slot_name(0, k));
       return;
     }
-    snprintf(title, sizeof(title), "%s is %s", slot_name(pad, k), act_rows[other].name);
-    snprintf(text, sizeof(text), "Use it for %s instead? %s loses it.", act_rows[action].name, act_rows[other].name);
+    snprintf(title, sizeof(title), "%s is already used", slot_name(pad, k));
+    snprintf(text, sizeof(text), "It's set to %s. Use it for %s instead?", act_rows[other].name, act_rows[action].name);
     snprintf(use, sizeof(use), "Use for %s", act_rows[action].name);
-    if (!ask(title, text, "Keep", use))
+    if (!ask(title, text, "Cancel", use))
       return;
     key_drop(pad, other, k);
   }
@@ -800,15 +840,16 @@ static void key_set(int pad, int action, int k, int add)
     else
       s[1] = (uint8_t)k;
   }
+  keys_let_go_first();
   set_changed();
 }
 
 static void keys_page(void)
 {
-  static const char *const keys_calc[] = { "!enter", "Set", "tab", "Add", "del", "Clear", NULL };
-  static const char *const keys_calc_pad[] = { "!enter", "Set", "del", "Clear", UI_ARROW_L UI_ARROW_R, "Controller", NULL };
-  static const char *const keys_pad[] = { "!enter", "Set", "del", "Clear", UI_ARROW_L UI_ARROW_R, "Calculator", NULL };
-  static const char *const keys_reset[] = { "!enter", "Reset all", NULL };
+  static const struct hint keys_calc[] = { { MK_ENTER, "Set" }, { MK_TAB, "Add" }, { MK_D, "Clear" }, { 0, NULL } };
+  static const struct hint keys_calc_pad[] = { { MK_ENTER, "Set" }, { MK_D, "Clear" }, { HINT_SIDES, "Controller" }, { 0, NULL } };
+  static const struct hint keys_pad[] = { { MK_ENTER, "Set" }, { MK_D, "Clear" }, { HINT_SIDES, "Calculator" }, { 0, NULL } };
+  static const struct hint keys_reset[] = { { MK_ENTER, "Reset all" }, { 0, NULL } };
   static struct ui_controls_view v;
   const int lines = NES_ACTIONS + 1;
   int pad = 0, redraw = 1, had_pad = 0;
@@ -838,7 +879,7 @@ static void keys_page(void)
       if (v.picked >= v.first + UI_CONTROLS_LINES)
         v.first = v.picked - UI_CONTROLS_LINES + 1;
       v.band = status[0] ? status : NULL;
-      v.keys = v.picked == NES_ACTIONS ? keys_reset : !pad_name ? keys_calc : pad ? keys_pad : keys_calc_pad;
+      v.keys = hints(v.picked == NES_ACTIONS ? keys_reset : !pad_name ? keys_calc : pad ? keys_pad : keys_calc_pad);
       ui_controls_draw(&v);
     }
     redraw = 0;
@@ -863,11 +904,12 @@ static void keys_page(void)
     else if (v.picked == NES_ACTIONS)
     {
       if (a == A_SELECT &&
-          ask("Reset all keys?", "Every key and button does what it did when NesNspire came.", "No, keep mine", "Reset"))
+          ask("Reset all keys?", "All keys and buttons go back to the defaults.", "Cancel", "Reset"))
       {
         nes_keys_defaults(host->settings);
+        keys_let_go_first();
         set_changed();
-        snprintf(status, sizeof(status), "Every key is as NesNspire came.");
+        snprintf(status, sizeof(status), "All keys are back to the defaults.");
       }
     }
     else if (a == A_SELECT || tab)
@@ -878,7 +920,7 @@ static void keys_page(void)
     else if (a == A_CLEAR)
     {
       if (!pad && v.picked == NES_ACT_MENU)
-        snprintf(status, sizeof(status), "The menu keeps a key: set another instead.");
+        snprintf(status, sizeof(status), "The menu needs at least one key.");
       else if (key_count(pad, v.picked))
       {
         uint8_t *s = slots_of(pad, v.picked);
@@ -909,11 +951,11 @@ static void about_page(void)
   lines[n++][1] = "NES emulator";
   lines[n][0] = "Version";
   lines[n++][1] = host->version ? host->version : "";
-  lines[n][0] = "For";
+  lines[n][0] = "Runs on";
   lines[n++][1] = "TI-Nspire CX, CX II";
-  lines[n][0] = "Core";
+  lines[n][0] = "Based on";
   lines[n++][1] = "InfoNES";
-  lines[n][0] = "Type";
+  lines[n][0] = "Font";
   lines[n++][1] = "IBM Plex Mono";
   for (i = 0; i < credit_count; i++)
   {
@@ -974,9 +1016,9 @@ static void controller_page(void)
     v.from = "Settings";
     v.title = "Controller";
     v.name = "Controller";
-    v.empty = host->bluetooth ? "No controller. Plug one into the USB port (an OTG adapter), or pair one in "
+    v.empty = host->bluetooth ? "No controller connected. Plug one in with a USB OTG adapter, or pair one in "
                                 "Settings > Bluetooth." :
-                                "No controller. Plug one into the USB port (an OTG adapter).";
+                                "No controller connected. Plug one in with a USB OTG adapter.";
     v.count = n;
     for (i = 0; i < n; i++)
     {
@@ -990,7 +1032,7 @@ static void controller_page(void)
     }
     if (v.picked >= n)
       v.picked = n ? n - 1 : 0;
-    v.help = n ? "Its buttons: Settings > Keys, then " UI_ARROW_R : NULL;
+    v.help = n ? "Change its buttons in Settings > Keys." : NULL;
     v.picked_ms = ms_since(moved_at);
     page_scroll(&v);
     if (redraw || ui_menu_scrolls || passes % 15 == 0)
@@ -1128,12 +1170,12 @@ static int bt_lines(const nes_bt_ops *bt, struct ui_list_page_view *v, int *whic
 
 static void bluetooth_page(void)
 {
-  static const char *const keys_none[] = { NULL };
-  static const char *const keys_found[] = { "!enter", "Pair", NULL };
-  static const char *const keys_paired[] = { "!enter", "Connect", "del", "Forget", NULL };
-  static const char *const keys_connected[] = { "!enter", "Disconnect", "del", "Forget", NULL };
-  static const char *const keys_pairing[] = { "!enter", "Stop", NULL };
-  static const char *const keys_connecting[] = { "!enter", "Stop", "del", "Forget", NULL };
+  static const struct hint keys_none[] = { { 0, NULL } };
+  static const struct hint keys_found[] = { { MK_ENTER, "Pair" }, { 0, NULL } };
+  static const struct hint keys_paired[] = { { MK_ENTER, "Connect" }, { MK_D, "Forget" }, { 0, NULL } };
+  static const struct hint keys_connected[] = { { MK_ENTER, "Disconnect" }, { MK_D, "Forget" }, { 0, NULL } };
+  static const struct hint keys_pairing[] = { { MK_ENTER, "Stop" }, { 0, NULL } };
+  static const struct hint keys_connecting[] = { { MK_ENTER, "Stop" }, { MK_D, "Forget" }, { 0, NULL } };
   static struct ui_list_page_view v;
   nes_bt_device *d = bt_list;
   const nes_bt_ops *bt = host->bluetooth;
@@ -1192,17 +1234,17 @@ static void bluetooth_page(void)
       picked--;
     v.picked = picked;
     w = which[picked];
-    v.keys = w < 0 ? keys_none :
-             d[w].state == NES_BT_FOUND ? keys_found :
-             d[w].state == NES_BT_PAIRING ? (bt->stop ? keys_pairing : keys_found) :
-             d[w].state == NES_BT_CONNECTING ? (bt->stop ? keys_connecting : keys_paired) :
-             d[w].state == NES_BT_CONNECTED ? keys_connected : keys_paired;
+    v.keys = hints(w < 0 ? keys_none :
+                   d[w].state == NES_BT_FOUND ? keys_found :
+                   d[w].state == NES_BT_PAIRING ? (bt->stop ? keys_pairing : keys_found) :
+                   d[w].state == NES_BT_CONNECTING ? (bt->stop ? keys_connecting : keys_paired) :
+                   d[w].state == NES_BT_CONNECTED ? keys_connected : keys_paired);
     /* the band: what is going on; else why the picked one can't be used here; else its keys */
     v.status = bt->status ? bt->status() : NULL;
     v.help = w >= 0 && bt->why_not ? bt->why_not(d[w].address) : NULL;
     if ((!v.help || !v.help[0]) && bt->present && !bt->present())
-      v.help = "Plug a USB Bluetooth dongle in.";
-    v.empty = bt->on() && !bt->searching() ? "Nothing heard. Put a controller in pairing mode, then Search." : NULL;
+      v.help = "Plug in a USB Bluetooth dongle.";
+    v.empty = bt->on() && !bt->searching() ? "Nothing found. Put your controller in pairing mode, then search again." : NULL;
     v.picked_ms = ms_since(picked_at);
     page_scroll(&v);
     if (redraw || ui_menu_scrolls || passes % 6 == 0)
@@ -1252,7 +1294,7 @@ static void bluetooth_page(void)
     {
       char title[64];
       snprintf(title, sizeof(title), "Forget %.40s?", d[w].name[0] ? d[w].name : d[w].address);
-      if (ask(title, "It has to be paired again to connect.", "No, keep it", "Forget"))
+      if (ask(title, "You'll have to pair it again to use it.", "Cancel", "Forget"))
         bt->forget(d[w].address);
     }
     if (picked < v.count && which[picked] >= 0)
@@ -1359,9 +1401,9 @@ static int tiles_key(int page, int *picked, int a)
         host->disk_insert(next);
         disk_text(next, text, sizeof(text));
         if (next < 0)
-          snprintf(status, sizeof(status), "The disk is out.");
+          snprintf(status, sizeof(status), "Disk ejected.");
         else
-          snprintf(status, sizeof(status), "%s is in.", text);
+          snprintf(status, sizeof(status), "%s inserted.", text);
       }
       else if (i == SET_KEYS)
         keys_page();
@@ -1378,7 +1420,7 @@ static int tiles_key(int page, int *picked, int a)
       else if (i == SET_ABOUT)
         about_page();
       else if (i == SET_RESET &&
-               ask("Reset the game?", "It goes back to its first screen. Anything you haven't saved is lost.",
+               ask("Reset the game?", "You'll lose anything you haven't saved.",
                    "Keep playing", "Reset"))
         return NES_MENU_RESET;
       break;
@@ -1443,11 +1485,14 @@ static void word_draw(void)
   v.lines[1] = NULL;
   if (word == WORD_GAMES)
   {
-    v.lines[0] = "Enter: pick another game.";
-    v.lines[1] = "The game's save is written first.";
+    v.lines[0] = "Choose another game.";
+    v.lines[1] = "Your in-game saves are kept.";
   }
   else
-    v.lines[0] = "The game's save is written first.";
+  {
+    v.lines[0] = "Exit NesNspire.";
+    v.lines[1] = "Your in-game saves are kept.";
+  }
   ui_word_draw(&v);
 }
 
@@ -1496,15 +1541,14 @@ static int row_key(int a)
 
 int nes_menu_run(const nes_menu_host *h)
 {
-  int result = -1, redraw = 1, k;
+  int result = -1, redraw = 1;
   uint32_t until;
 
   host = h;
   slot_count = h->slots < 0 ? 0 : h->slots > SLOTS_MAX ? SLOTS_MAX : h->slots;
   /* the keys down now (the menu key that opened this, a button of the game's): nothing until they are let go */
   menu_port_poll();
-  for (k = 0; k < MK_COUNT; k++)
-    stale[k] = (uint8_t)(menu_port_down(k) != 0);
+  keys_let_go_first();
   held_direction = A_NONE;
   frame_at = menu_port_ticks();
 
@@ -1534,7 +1578,7 @@ int nes_menu_run(const nes_menu_host *h)
     redraw = 0;
     wait_frame();
     a = get_input();
-    if (a == A_NONE && !(word == WORD_SAVES && !on_row && (key_pressed(MK_S) || key_pressed(MK_D))))
+    if (a == A_NONE && !(word == WORD_SAVES && !on_row && key_pressed(MK_S)))
       continue;
     redraw = 1;
     status[0] = 0;

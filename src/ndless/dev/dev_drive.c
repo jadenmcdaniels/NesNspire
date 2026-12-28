@@ -12,6 +12,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "dev_words.h"
 #include "nspire_drive.h"
 #include "usbms.h"
 #include "../nes_devices.h"
@@ -103,11 +104,11 @@ void devices_drive_game_end(int loaded)
   nspire_drive_game_end(loaded);
 }
 
-/* g:696: the drive's own reason, when it has one (gpSP's words) */
+/* g:696: the drive's own reason, when it has one (gpSP's, in our words) */
 const char *devices_drive_load_error(void)
 {
   static const char none[] = "";
   const char *why = nspire_drive_load_error(none);
 
-  return why == none ? NULL : why;
+  return why == none ? NULL : dev_words(why);
 }

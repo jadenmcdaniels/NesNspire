@@ -757,7 +757,7 @@ static void render_rom_browser_screen(int selected_index) {
   browser_draw_hline(0, 176, 320, BrowserBorder);
 
   char header[32];
-  snprintf(header, sizeof(header), "%d ROMs", browser_game_count());
+  snprintf(header, sizeof(header), browser_game_count() == 1 ? "%d ROM" : "%d ROMs", browser_game_count());
   browser_draw_text(10, 8, "NESNSPIRE ROM BROWSER", BrowserHighlightText, 1, -1);
   browser_draw_text(320 - (int)strlen(header) * BROWSER_CW - 10, 8, header, BrowserHighlightText, 1, -1);
 
@@ -795,7 +795,7 @@ static void render_rom_browser_screen(int selected_index) {
   browser_draw_text(8, 167, "UP/DOWN MOVE  LEFT/RIGHT PAGE  ENTER PLAY  ESC EXIT", BrowserFontDim, 1, -1);
   if (is_drive_row(selected)) {   // the USB drive's row: the drive's line where a game's details are
     // (a drive that came is opened when its list is: nothing asks it anything from this list)
-    browser_draw_words(10, 197, devices_drive_state() == DEVICES_DRIVE_OPENING ? "A USB drive is in: enter opens it" :
+    browser_draw_words(10, 197, devices_drive_state() == DEVICES_DRIVE_OPENING ? "USB drive connected. Open it to see your games." :
                                 devices_drive_status(), BrowserFontFg);
     plat_present_screen(screen_buf);
     return;
@@ -1055,11 +1055,6 @@ void menu_port_present(void) { plat_present_screen(screen_buf); }
 // A controller in the menus and the list (either player's): the D-pad or the left stick moves, the right face
 // button (the NES's A) or Start accepts, the bottom one (B) goes back, Home leaves the menu: gpSP's way
 static uint32_t menu_pad_now, menu_pad_old;
-static const uint32_t menu_pad[MK_COUNT] = {
-  DEVICES_PAD_UP, DEVICES_PAD_DOWN, DEVICES_PAD_LEFT, DEVICES_PAD_RIGHT, DEVICES_PAD_EAST | DEVICES_PAD_START,
-  DEVICES_PAD_SOUTH, DEVICES_PAD_HOME, 0, 0, 0, 0, 0,
-};
-
 static void menu_pad_poll(void) {
   devices_poll(0);
   devices_menu_tick();
@@ -1076,24 +1071,28 @@ uint32_t menu_port_ticks(void) { return plat_ticks(); }
 void menu_port_wait_until(uint32_t tick) { plat_wait_until(tick); }
 uint32_t menu_port_time(void) { return plat_time(); }
 
-// The keys a menu key stands for: the arrows are also 8 2 4 6 as in the game, enter also the NES's A (ctrl)
-// and the touchpad's click
-static const int menu_keys[MK_COUNT][3] = {
-  { PK_UP, PK_8, 0 }, { PK_DOWN, PK_2, 0 }, { PK_LEFT, PK_4, 0 }, { PK_RIGHT, PK_6, 0 },
-  { PK_ENTER, PK_CTRL, PK_CLICK }, { PK_ESC, 0, 0 }, { PK_MENU, 0, 0 }, { PK_S, 0, 0 }, { PK_D, 0, 0 },
-  { PK_DEL, 0, 0 }, { PK_SHIFT, 0, 0 }, { PK_TAB, 0, 0 },
-};
+// What the keys and buttons are in the menus and the game lists, the player's settings say (nes_menu.h)
+static bool menu_key_down(int mk) {      // the calculator's own keys
+  for (int k = 1; k <= 128; ++k)
+    if (plat_key_down(k) && nes_menu_key(&settings, k) == mk) return true;
+  return false;
+}
+static bool menu_button_in(uint32_t buttons, int mk) {
+  for (int bit = 0; buttons >> bit && bit < 32; ++bit)
+    if (((buttons >> bit) & 1) && nes_menu_button(&settings, bit + 1) == mk) return true;
+  return false;
+}
 int menu_port_down(int key) {
-  if (key < 0 || key >= MK_COUNT) return 0;
-  for (int i = 0; i < 3; ++i)
-    if (menu_keys[key][i] && plat_key_down(menu_keys[key][i])) return 1;
-  return (menu_pad_now & menu_pad[key]) != 0;
+  return menu_key_down(key) || menu_button_in(menu_pad_now, key);
 }
 int menu_port_pressed(int key) {
-  if (key < 0 || key >= MK_COUNT) return 0;
-  for (int i = 0; i < 3; ++i)
-    if (menu_keys[key][i] && plat_key_pressed(menu_keys[key][i])) return 1;
-  return (menu_pad_now & ~menu_pad_old & menu_pad[key]) != 0;
+  for (int k = 1; k <= 128; ++k)
+    if (plat_key_pressed(k) && nes_menu_key(&settings, k) == key) return 1;
+  return menu_button_in(menu_pad_now & ~menu_pad_old, key);
+}
+// The On key leaves the lists, unless the player has it for something else in the menus
+static bool list_on_key(void) {
+  return plat_key_down(PK_HOME) && nes_menu_key(&settings, PK_HOME) < 0;
 }
 
 // Settings > Keys: the key that went down at the last poll (1 to 128, nes_platform.h's numbers), or 0; a
@@ -1280,9 +1279,9 @@ static void quick_load(void) {
   if (newest < 0 && v11_path[0])
     newest = V11_SLOT;
   if (newest < 0)
-    say("No saved state");
+    say("No save state yet");
   else if (host_slot_load(newest) != 0)
-    say("That save can't be loaded");
+    say("Can't load this save");
 }
 
 // The keys and buttons as Settings > Keys has them (settings.keys, settings.pad: a key's number, a button's bit + 1;
@@ -1391,7 +1390,7 @@ void InfoNES_PadState(DWORD *pad1, DWORD *pad2, DWORD *system) {
     disk_error_said = boot_error;
     if (boot_error) {
       char text[48];
-      snprintf(text, sizeof(text), "Disk error %02X: try another side (menu)", boot_error);   // (as the BIOS says it: ERR.24)
+      snprintf(text, sizeof(text), "Disk error %02X. Try another side.", boot_error);   // (as the BIOS says it: ERR.24)
       say(text);
       log_message("%s", text);
     }
@@ -1471,12 +1470,6 @@ static void scan_rom_directory(void) {
   add_drive_row();
 }
 
-// D-pad helpers - can use the Nspire DPAD or 8/2/4/6
-static int is_up_pressed(void);
-static int is_down_pressed(void);
-static int is_left_pressed(void);
-static int is_right_pressed(void);
-
 // An OS dialog (show_msgbox): the LCD as the OS has it, and the OS's keypad interrupt, which the device layer
 // keeps off while the program runs, back for as long as the box is up
 static void dialog_open(void) {
@@ -1491,7 +1484,7 @@ static void dialog_close(void) {
 }
 
 // ---- The USB drive's folders in the list: its folders and games as rows, the list's look and keys. Enter opens
-// a folder or starts a game, esc (a controller's B) goes up a folder and from the drive's top back to the
+// a folder or starts a game, esc (or B) goes up a folder and from the drive's top back to the
 // calculator's list, menu reads the folder again. A drive that is pulled out leaves the drive's line here, and one
 // plugged in is opened and listed from its top. The drive is asked something only at these points: when a drive
 // comes (opened), when a folder is entered (listed), and when a game has stayed picked for a moment (its first
@@ -1523,7 +1516,8 @@ static void render_drive_screen(int selected_index, const char *note, const char
 
   // the folder at the top, its end when it is long, and how many games it has
   char header[32], where[320], shown[300];
-  snprintf(header, sizeof(header), "%d ROMs", note ? 0 : drive_list_games());
+  int games = note ? 0 : drive_list_games();
+  snprintf(header, sizeof(header), games == 1 ? "%d ROM" : "%d ROMs", games);
   drive_name_shown(shown, sizeof(shown), drive_folder + 4);
   int room = (320 - 20 - (int)strlen(header) * BROWSER_CW - 12) / BROWSER_CW - 10;   // (after "USB DRIVE ")
   int len = (int)strlen(shown);
@@ -1609,7 +1603,7 @@ static int choose_from_drive(void) {
 
   drive_list_open = true;
   for (;;) {
-    menu_pad_poll();
+    menu_port_poll();
     // a drive that came is opened by this look (its first commands, seconds for one that spins up): on the pass
     // after the one that put "Opening USB drive..." on the screen
     if (devices_drive_state() != DEVICES_DRIVE_OPENING || opening_shown)
@@ -1634,7 +1628,7 @@ static int choose_from_drive(void) {
       if (!listed) {
         note = drive_list_read(drive_folder);
         if (!note && drive_list_count() == 0)
-          note = "No games and no folders here";
+          note = "No games in this folder";
         listed = true;
         index = stand_on[0] ? drive_list_find(stand_on) : 0;
         if (index < 0)
@@ -1649,20 +1643,19 @@ static int choose_from_drive(void) {
     const drive_row *row = total ? drive_list_row(index) : NULL;
     // a game that has stayed picked for a sixth of a second: its details (a short read of the drive)
     if (row && !row->is_dir && details_row != index && ++picked_for >= 32) {
-      row_note = drive_game_entry(&details, row) ? NULL : "This game's path is too long to open";
+      row_note = drive_game_entry(&details, row) ? NULL : "Can't open this. The file name is too long.";
       details_row = index;
     }
     render_drive_screen(index, note, row_note, (details_row == index && !row_note) ? &details : NULL);
     plat_wait_until(plat_ticks() + 164);   // 5 ms: the OS's time while a device wants it
 
-    bool up_now = is_up_pressed() || (menu_pad_now & DEVICES_PAD_UP);
-    bool down_now = is_down_pressed() || (menu_pad_now & DEVICES_PAD_DOWN);
-    bool left_now = is_left_pressed() || (menu_pad_now & DEVICES_PAD_LEFT);
-    bool right_now = is_right_pressed() || (menu_pad_now & DEVICES_PAD_RIGHT);
-    bool enter_now = isKeyPressed(KEY_NSPIRE_ENTER) || (menu_pad_now & (DEVICES_PAD_EAST | DEVICES_PAD_START));
-    bool back_now = isKeyPressed(KEY_NSPIRE_ESC) || isKeyPressed(KEY_NSPIRE_HOME) || on_key_pressed() ||
-                    (menu_pad_now & DEVICES_PAD_SOUTH);
-    bool menu_now = isKeyPressed(KEY_NSPIRE_MENU);
+    bool up_now = menu_port_down(MK_UP);
+    bool down_now = menu_port_down(MK_DOWN);
+    bool left_now = menu_port_down(MK_LEFT);
+    bool right_now = menu_port_down(MK_RIGHT);
+    bool enter_now = menu_port_down(MK_ENTER);
+    bool back_now = menu_port_down(MK_ESC) || list_on_key();
+    bool menu_now = menu_key_down(MK_MENU);
     int was = index;
 
     if (up_now && !up_prev && index > 0)
@@ -1690,11 +1683,11 @@ static int choose_from_drive(void) {
           strcpy(drive_folder, next);
           listed = false;
         } else {
-          row_note = "This folder's path is too long to open";
+          row_note = "Can't open this. The folder name is too long.";
         }
       } else if (row) {
         if (details_row != index) {
-          row_note = drive_game_entry(&details, row) ? NULL : "This game's path is too long to open";
+          row_note = drive_game_entry(&details, row) ? NULL : "Can't open this. The file name is too long.";
           details_row = index;
         }
         if (!row_note) {
@@ -1742,7 +1735,7 @@ static int choose_rom_from_browser(void) {
     return 1;
   if (rom_browser_count == 0) {
     dialog_open();
-    show_msgbox("NesNspire", "No ROM Files found");
+    show_msgbox("NesNspire", "No games found. Put your ROMs in the same folder as NesNspire.");
     dialog_close();
     return 0; 
   }
@@ -1751,28 +1744,23 @@ static int choose_rom_from_browser(void) {
   int index = 0;
   if (rom_browser_count > 1 && is_drive_row(&rom_browser_entries[0]))
     index = 1;   // the first game, with the USB drive's row above it
-  bool up_prev = is_up_pressed();
-  bool down_prev = is_down_pressed();
-  bool left_prev = is_left_pressed();
-  bool right_prev = is_right_pressed();
-  bool enter_prev = isKeyPressed(KEY_NSPIRE_ENTER);
-  bool esc_prev = isKeyPressed(KEY_NSPIRE_ESC) || isKeyPressed(KEY_NSPIRE_HOME) || on_key_pressed();
-  bool menu_prev_local = isKeyPressed(KEY_NSPIRE_MENU);
+  bool up_prev = true, down_prev = true, left_prev = true, right_prev = true, enter_prev = true, esc_prev = true;
+  bool menu_prev_local = true;
 
   while (1) {
     render_rom_browser_screen(index);
     // the USB side of the list's key read (a sound adapter or a controller plugged in here is set up here); a
-    // controller moves through the list and starts a game (it doesn't leave the program: the calculator's esc)
-    menu_pad_poll();
+    // controller moves through the list and starts a game (it doesn't leave the program: the calculator's keys do)
+    menu_port_poll();
     plat_wait_until(plat_ticks() + 164);   // 5 ms: the OS's time while a device wants it
 
-    bool up_now = is_up_pressed() || (menu_pad_now & DEVICES_PAD_UP);
-    bool down_now = is_down_pressed() || (menu_pad_now & DEVICES_PAD_DOWN);
-    bool left_now = is_left_pressed() || (menu_pad_now & DEVICES_PAD_LEFT);
-    bool right_now = is_right_pressed() || (menu_pad_now & DEVICES_PAD_RIGHT);
-    bool enter_now = isKeyPressed(KEY_NSPIRE_ENTER) || (menu_pad_now & (DEVICES_PAD_EAST | DEVICES_PAD_START));
-    bool esc_now = isKeyPressed(KEY_NSPIRE_ESC) || isKeyPressed(KEY_NSPIRE_HOME) || on_key_pressed();
-    bool menu_now = isKeyPressed(KEY_NSPIRE_MENU);
+    bool up_now = menu_port_down(MK_UP);
+    bool down_now = menu_port_down(MK_DOWN);
+    bool left_now = menu_port_down(MK_LEFT);
+    bool right_now = menu_port_down(MK_RIGHT);
+    bool enter_now = menu_port_down(MK_ENTER);
+    bool esc_now = menu_key_down(MK_ESC) || list_on_key();
+    bool menu_now = menu_key_down(MK_MENU);
 
     if (up_now && !up_prev && index > 0)
       --index;
@@ -1790,7 +1778,7 @@ static int choose_rom_from_browser(void) {
       scan_rom_directory();
       if (rom_browser_count == 0) {
         dialog_open();
-        show_msgbox("NESNspire", "No ROM Files found");
+        show_msgbox("NesNspire", "No games found. Put your ROMs in the same folder as NesNspire.");
         dialog_close();
         return 0;
       }
@@ -1834,19 +1822,6 @@ static void resume_lcd_after_ui(void) {
   plat_present_screen(screen_buf);
 }
 
-// D-pad helpers - can use the Nspire DPAD or 8/2/4/6
-static int is_up_pressed(void);
-static int is_down_pressed(void);
-static int is_left_pressed(void);
-static int is_right_pressed(void);
-
-static int is_up_pressed(void)    { return isKeyPressed(KEY_NSPIRE_UP)    || isKeyPressed(KEY_NSPIRE_8); }
-static int is_down_pressed(void)  { return isKeyPressed(KEY_NSPIRE_DOWN)  || isKeyPressed(KEY_NSPIRE_2); }
-static int is_left_pressed(void)  { return isKeyPressed(KEY_NSPIRE_LEFT)  || isKeyPressed(KEY_NSPIRE_4); }
-static int is_right_pressed(void) { return isKeyPressed(KEY_NSPIRE_RIGHT) || isKeyPressed(KEY_NSPIRE_6); }
-
-
-
 static void show_formatted_message(const char *title, const char *fmt, va_list args) {
   char buffer[512];
   vsnprintf(buffer, sizeof(buffer), fmt, args);
@@ -1859,8 +1834,8 @@ static void show_formatted_message(const char *title, const char *fmt, va_list a
 // knows which. True: go on with that save.
 static bool ask_use_save(void) {
   char text[320];
-  snprintf(text, sizeof(text), "The save with this game's name was made by another game, or by another version of "
-           "this one:\n%s\nStart with a new save (the other one is kept), or use it?", strrchr(save_name, '/') + 1);
+  snprintf(text, sizeof(text), "There's already a save with this name, but it's from a different game or version:\n%s\n"
+           "Start a new save (the old one is kept), or use this one?", strrchr(save_name, '/') + 1);
   suspend_lcd_for_ui();
   int button = show_msgbox_2b("NesNspire", text, "New save", "Use it");
   resume_lcd_after_ui();
@@ -2028,7 +2003,7 @@ int main(int argc, char *argv[]) {
   if (!plat_init()) {
     log_message("LCD init failed");
     devices_os_dialog(1);
-    show_msgbox("NesNspire", "LCD init failed");
+    show_msgbox("NesNspire", "Couldn't start the screen.");
     devices_os_dialog(0);
     return 1;
   }
@@ -2127,8 +2102,8 @@ int main(int argc, char *argv[]) {
       save_sram();
       save_settings_if_changed();
       if (save_failed)
-        InfoNES_MessageBox("The game's save could not be written. The one before it is kept.\n"
-                           "The calculator may be full: delete a file before you play on.");
+        InfoNES_MessageBox("Couldn't save your game. Your last save is still there.\n"
+                           "Your calculator might be full. Delete a file before you keep playing.");
     } else {
       log_message("ROM load failed");
       // a game on the USB drive: the drive's own reason when it has one (pulled out meanwhile), and back to the list
@@ -2138,10 +2113,10 @@ int main(int argc, char *argv[]) {
         if (why)
           InfoNES_MessageBox("%s", why);
         else
-          InfoNES_MessageBox("Failed to load ROM:\n%s\n%s", rom_name, rom_load_reason ? rom_load_reason : "");
+          InfoNES_MessageBox("Couldn't load this game:\n%s\n%s", rom_name, rom_load_reason ? rom_load_reason : "");
         continue;
       }
-      InfoNES_MessageBox("Failed to load ROM:\n%s\n%s", rom_name, rom_load_reason ? rom_load_reason : "");
+      InfoNES_MessageBox("Couldn't load this game:\n%s\n%s", rom_name, rom_load_reason ? rom_load_reason : "");
       rc = 1;
     }
 

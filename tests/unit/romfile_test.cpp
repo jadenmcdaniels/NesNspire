@@ -115,14 +115,14 @@ int main()
 
   /* One byte short, in every part */
   n = make( 2, 1, 0 );
-  CHECK_STR( InfoNES_ReadRomImage( image, n - 1 ), "ROM file is cut short" );
+  CHECK_STR( InfoNES_ReadRomImage( image, n - 1 ), "This ROM file is incomplete" );
   CHECK( nothing_left() );
-  CHECK_STR( InfoNES_ReadRomImage( image, 16 + 0x8000 - 1 ), "ROM file is cut short" );
+  CHECK_STR( InfoNES_ReadRomImage( image, 16 + 0x8000 - 1 ), "This ROM file is incomplete" );
   CHECK( nothing_left() );
-  CHECK_STR( InfoNES_ReadRomImage( image, 16 ), "ROM file is cut short" );
+  CHECK_STR( InfoNES_ReadRomImage( image, 16 ), "This ROM file is incomplete" );
   CHECK( nothing_left() );
   n = make( 1, 0, 1 );
-  CHECK_STR( InfoNES_ReadRomImage( image, n - 1 ), "ROM file is cut short" );
+  CHECK_STR( InfoNES_ReadRomImage( image, n - 1 ), "This ROM file is incomplete" );
   CHECK( nothing_left() );
 
   /* Not a cartridge: no file, an empty one, less than a header, another file's first bytes */
@@ -181,20 +181,20 @@ int main()
 
   /* Cut short: a header that promises more sides than the file has, a side one byte short, only a header */
   n = make_disk( 1, 1, 2 );
-  CHECK_STR( InfoNES_ReadRomImage( disk, n ), "Disk image is cut short" );
+  CHECK_STR( InfoNES_ReadRomImage( disk, n ), "This disk image is incomplete" );
   CHECK( nothing_left() );
   n = make_disk( 2, 1, 2 );
-  CHECK_STR( InfoNES_ReadRomImage( disk, n - 1 ), "Disk image is cut short" );
+  CHECK_STR( InfoNES_ReadRomImage( disk, n - 1 ), "This disk image is incomplete" );
   CHECK( nothing_left() );
   n = make_disk( 1, 1, 1 );
-  CHECK_STR( InfoNES_ReadRomImage( disk, n - 1 ), "Disk image is cut short" );
-  CHECK_STR( InfoNES_ReadRomImage( disk, 16 ), "Disk image is cut short" );
-  CHECK_STR( InfoNES_ReadRomImage( disk, 15 ), "Disk image is cut short" );
-  CHECK_STR( InfoNES_ReadRomImage( disk, 4 ), "Disk image is cut short" );
+  CHECK_STR( InfoNES_ReadRomImage( disk, n - 1 ), "This disk image is incomplete" );
+  CHECK_STR( InfoNES_ReadRomImage( disk, 16 ), "This disk image is incomplete" );
+  CHECK_STR( InfoNES_ReadRomImage( disk, 15 ), "This disk image is incomplete" );
+  CHECK_STR( InfoNES_ReadRomImage( disk, 4 ), "This disk image is incomplete" );
   CHECK( nothing_left() );
   n = make_disk( 1, 0, 0 );
-  CHECK_STR( InfoNES_ReadRomImage( disk, n - 1 ), "Disk image is cut short" );
-  CHECK_STR( InfoNES_ReadRomImage( disk, 15 ), "Disk image is cut short" );
+  CHECK_STR( InfoNES_ReadRomImage( disk, n - 1 ), "This disk image is incomplete" );
+  CHECK_STR( InfoNES_ReadRomImage( disk, 15 ), "This disk image is incomplete" );
   CHECK( nothing_left() );
   CHECK_STR( InfoNES_ReadRomImage( disk, 14 ), "Not a .nes file" );    /* too short to tell it is a disk */
 
@@ -206,7 +206,7 @@ int main()
   CHECK_STR( InfoNES_ReadRomImage( disk, n ), "Disk image has too many sides" );
   CHECK( nothing_left() );
   n = make_disk( 1, 1, 255 );
-  CHECK_STR( InfoNES_ReadRomImage( disk, n ), "Disk image is cut short" );
+  CHECK_STR( InfoNES_ReadRomImage( disk, n ), "This disk image is incomplete" );
 
   /* The .fds header in front of something that is no disk's first block */
   n = make_disk( 1, 1, 1 );

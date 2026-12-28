@@ -19,13 +19,16 @@
  *           --disk N:S           a Disk System game on N sides, side S in the drive (from 0; -1: none)
  *           --pad NAME           a USB controller is in (player 1, then 2, ...); --btpad NAME: a Bluetooth one
  *           --bt                 Bluetooth, with made-up devices (Settings gets its tile)
+ *           --keys ACTION:N,...  the calculator's keys the menu starts with: action ACTION (NES_ACT_*, a number) has
+ *                                key N; the action again: a second one. The others are as NesNspire comes
+ *           --buttons A,B        a controller's buttons that are A and B
  *
  * SCRIPT: words separated by spaces. A key's name (up down left right enter esc menu s d del shift tab) is a
  * tap: down for 2 frames, up for 3. KEY*N: held for N frames. +KEY: down from here on, under the keys that
- * follow; -KEY: let go. key:N: a tap of the calculator's key number N (nes_platform.h's) that is none of the
- * menu's keys; pad:N: of a controller's button N (1 + its bit). wait:N: N frames with no key. shot:NAME: the
- * screen as it is then goes to DIR/NAME.ppm. ?: what is shown then (ui_shown) is printed. Time is the script's:
- * a frame is 1/60 s, whatever the PC does. */
+ * follow; -KEY: let go. key:N: a tap of the calculator's key number N (nes_platform.h's); pad:N: of a controller's
+ * button N (1 + its bit). What a key is in the menu is nes_menu_key's to say, as on the calculator. wait:N: N
+ * frames with no key. shot:NAME: the screen as it is then goes to DIR/NAME.ppm. ?: what is shown then (ui_shown) is
+ * printed. Time is the script's: a frame is 1/60 s, whatever the PC does. */
 
 #include "../../src/ndless/menu/menu_port.h"
 #include "../../src/ndless/menu/nes_menu.h"
@@ -119,26 +122,39 @@ void menu_port_poll(void)
   }
 }
 
+#define NAMED 12
+static const char *const key_names[NAMED] = { "up", "down", "left", "right", "enter", "esc", "menu", "s", "d",
+                                              "del", "shift", "tab" };
+static const uint8_t key_raw[NAMED] = { 113, 117, 119, 115, 2, 104, 102, 23, 67, 90, 121, 106 };   /* their numbers */
+static nes_settings settings;
+
+/* mk among the keys of a poll (named ones, key:N, pad:N), as the frontend's menu_port_down has it */
+static int mk_in(int mk, unsigned named, int raw, int pad)
+{
+  int k;
+  for (k = 0; k < NAMED; k++)
+    if ((named >> k & 1) && nes_menu_key(&settings, key_raw[k]) == mk)
+      return 1;
+  return (raw && nes_menu_key(&settings, raw) == mk) || (pad && nes_menu_button(&settings, pad) == mk);
+}
+
 int menu_port_down(int key)
 {
-  return (keys_now >> key) & 1;
+  return mk_in(key, keys_now, raw_now, pad_now);
 }
 
 int menu_port_pressed(int key)
 {
-  return ((keys_now & ~keys_before) >> key) & 1;
+  return mk_in(key, keys_now & ~keys_before, raw_now != raw_before ? raw_now : 0, pad_now != pad_before ? pad_now : 0);
 }
-
-/* the calculator's numbers of the menu's keys (as the frontend has them: a menu key is that key too) */
-static const uint8_t key_raw[MK_COUNT] = { 113, 117, 119, 115, 2, 104, 102, 23, 67, 90, 121, 106 };
 
 int menu_port_key_new(void)
 {
   int k;
   if (raw_now && raw_now != raw_before)
     return raw_now;
-  for (k = 0; k < MK_COUNT; k++)
-    if (menu_port_pressed(k))
+  for (k = 0; k < NAMED; k++)
+    if ((keys_now & ~keys_before) >> k & 1)
       return key_raw[k];
   return 0;
 }
@@ -175,13 +191,10 @@ uint32_t menu_port_time(void)
 
 /* ---- the script ---- */
 
-static const char *const key_names[MK_COUNT] = { "up", "down", "left", "right", "enter", "esc", "menu", "s", "d",
-                                                 "del", "shift", "tab" };
-
 static int key_of(const char *name, size_t n)
 {
   int k;
-  for (k = 0; k < MK_COUNT; k++)
+  for (k = 0; k < NAMED; k++)
     if (strlen(key_names[k]) == n && !strncmp(key_names[k], name, n))
       return k;
   return -1;
@@ -297,7 +310,6 @@ static int slot_total = 9;
 static int fail_save, fail_load, fail_delete;
 static uint16_t paused[256 * 240];
 static uint16_t lent[NES_THUMB_W * NES_THUMB_H];   /* what slot_info lends: good until the next call, as the header says */
-static nes_settings settings;
 
 static int host_slot_info(int slot, nes_slot_info *out)
 {
@@ -629,6 +641,7 @@ int main(int argc, char **argv)
 {
   const char *title = "Super Mario Bros.";
   int i, held = -1;
+  unsigned keyed = 0;   /* --keys: the actions it has named */
 
   nes_settings_defaults(&settings);
   for (i = 1; i < argc; i++)
@@ -670,6 +683,27 @@ int main(int argc, char **argv)
       settings.fps_counter = (uint8_t)v[3];
       settings.palette = (uint8_t)v[4];
       settings.hide_edges = (uint8_t)v[5];
+    }
+    else if (!strcmp(argv[i], "--keys") && i + 1 < argc)
+    {
+      const char *p = argv[++i];
+      int a, k, n;
+      while (sscanf(p, "%d:%d%n", &a, &k, &n) == 2 && a >= 0 && a < NES_ACTIONS)
+      {
+        settings.keys[a][keyed >> a & 1] = (uint8_t)k;   /* (the first key given is the line's only one) */
+        if (!(keyed >> a & 1))
+          settings.keys[a][1] = 0;
+        keyed |= 1u << a;
+        p += n + (p[n] == ',');
+      }
+    }
+    else if (!strcmp(argv[i], "--buttons") && i + 1 < argc)
+    {
+      int a, b;
+      sscanf(argv[++i], "%d,%d", &a, &b);   /* a controller's button on A, and on B */
+      settings.pad[NES_ACT_A][0] = (uint8_t)a;
+      settings.pad[NES_ACT_B][0] = (uint8_t)b;
+      settings.pad[NES_ACT_A][1] = settings.pad[NES_ACT_B][1] = 0;
     }
     else if (!strcmp(argv[i], "--picture") && i + 1 < argc)
     {

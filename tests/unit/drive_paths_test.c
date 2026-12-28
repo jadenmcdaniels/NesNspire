@@ -1,4 +1,4 @@
-// unit-sources: src/ndless/drive_list.c src/ndless/rom_source.c src/ndless/rom_zip.c src/ndless/dev/dev_drive.c
+// unit-sources: src/ndless/drive_list.c src/ndless/rom_source.c src/ndless/rom_zip.c src/ndless/dev/dev_drive.c src/ndless/dev/dev_words.c
 // unit-sources: src/ndless/dev/nspire_drive.c tests/unit/fake_usbms.c
 // unit-flags: -DNSPIRE_HOST -Isrc/ndless -Isrc/ndless/dev -Ithird_party/nspire-usbms -lz
 /* The USB flash drive's path rules (src/ndless/drive_list.h, nes_devices.h, rom_source.h): which path is on the

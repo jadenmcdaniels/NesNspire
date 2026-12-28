@@ -105,10 +105,13 @@ Bluetooth is on unless you switch it off in Settings > Bluetooth, where you pair
 ### Changing the keys
 Every key and button above can be changed in Settings > Keys, along with Turbo A and Turbo B (15 presses a
 second), which have no key at first. Pick a line, press enter, then the new key. Tab then a key
-adds a second key, del clears the line. A key that already does something else is asked about first. With a
+adds a second key, D clears the line. A key that already does something else is asked about first. With a
 controller plugged in, the right arrow shows its buttons, set the same way (they apply to both players'
-controllers). Reset keys at the bottom puts everything back. The menu's own keys (arrows, enter, esc) don't change,
-and the Menu line always keeps a calculator key.
+controllers). Reset keys at the bottom puts everything back. The Menu line always keeps a calculator key.
+
+The menu and the game list use your keys too: whatever you set for Up, Down, Left and Right moves, A selects and B
+goes back. The arrows, enter and esc also work, unless you set them to something else. In the menu, S saves over a
+state and D deletes it. If you use S or D to move, other keys take over, and the bottom of the screen shows which.
 
 > [!CAUTION]
 NesNspire is a free, open-source project and is not affiliated with, nor endorsed by, Nintendo. All trademarks are the property of their respective owners.

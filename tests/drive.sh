@@ -90,7 +90,7 @@ put("System Volume Information/IndexerVolumeGuid", 76, 18)
 PY
 stack_ok=1
 gcc -std=gnu99 -O1 -g -Wall $SAN -DNSPIRE_HOST -Isrc/ndless -Isrc/ndless/dev -I$U \
-    tests/drive/stack_test.c src/ndless/rom_source.c src/ndless/rom_zip.c src/ndless/drive_list.c src/ndless/dev/dev_drive.c \
+    tests/drive/stack_test.c src/ndless/rom_source.c src/ndless/rom_zip.c src/ndless/drive_list.c src/ndless/dev/dev_drive.c src/ndless/dev/dev_words.c \
     src/ndless/dev/nspire_drive.c $U/msc.c $U/usbms.c $U/fatfs/ff.c $U/fatfs/ffunicode.c $U/tests/fake_drive.c \
     -lz -o $B/stack_test > $B/stack-build.out 2>&1 || { stack_ok=0; tail -20 $B/stack-build.out; }
 images=""
@@ -133,7 +133,7 @@ D=src/ndless/dev
 # (the zip reader and the zlib objects the program is linked from, as tests/zip.sh takes them: a zip on the drive
 # is read through the same stream; the SDK's libz.a last, for an SDK without zlib sources)
 zlib=$(make -s --eval='print-zlib-objs: ; @echo $(ZLIB_OBJS)' print-zlib-objs | grep -o 'build/zlib/[^ ]*' | tr '\n' ' ')
-CALC_OBJS="$D/nspire_drive.o $D/dev_drive.o $D/drive_msc.o $D/drive_usbms.o $D/drive_fs.o $D/drive_unicode.o src/ndless/drive_list.o src/ndless/rom_zip.o $zlib"
+CALC_OBJS="$D/nspire_drive.o $D/dev_drive.o $D/dev_words.o $D/drive_msc.o $D/drive_usbms.o $D/drive_fs.o $D/drive_unicode.o src/ndless/drive_list.o src/ndless/rom_zip.o $zlib"
 { make -s $CALC_OBJS && arm-none-eabi-gcc -std=gnu99 -O1 -g -fno-builtin -march=armv5te -mtune=arm926ej-s -msoft-float \
     -funsigned-char -Wall -Isrc/ndless -I$D -I$U -specs=rdimon.specs tests/drive/arm_test.c $U/tests/fake_drive.c \
     tests/newlib_shim.c $CALC_OBJS -L"$(nspire-tools path)lib" -lz -o $B/arm_test; } > $B/arm-build.out 2>&1 || { arm_ok=0; tail -20 $B/arm-build.out; }

@@ -1,5 +1,5 @@
 // unit-sources: src/ndless/rom_source.c src/ndless/rom_zip.c
-// unit-sources: src/ndless/dev/dev_drive.c src/ndless/dev/nspire_drive.c tests/unit/fake_usbms.c
+// unit-sources: src/ndless/dev/dev_drive.c src/ndless/dev/dev_words.c src/ndless/dev/nspire_drive.c tests/unit/fake_usbms.c
 // unit-flags: -Isrc/ndless -DNSPIRE_HOST -Isrc/ndless/dev -Ithird_party/nspire-usbms -lz
 /* src/ndless/rom_source.h: which files are games, and a game's image from its file, plain or in a zip (the
  * zip reader's own tests are zip_test.c; here, that a zip on the disk is found, read and closed): a file of
@@ -268,7 +268,7 @@ int main(void) {
     /* a file that is not there, an empty one, a folder: a message, no image */
     image = (uint8_t *)1;
     size = 99;
-    CHECK_STR(rom_source_read("usb:/NES/Nothing.nes", &image, &size), "The file cannot be opened");
+    CHECK_STR(rom_source_read("usb:/NES/Nothing.nes", &image, &size), "Can't open the file");
     CHECK(image == NULL);
     CHECK_EQ(size, 0);
     CHECK_EQ(rom_source_peek("usb:/NES/Nothing.nes", peek, 16), 0);
@@ -312,7 +312,7 @@ int main(void) {
       nspire_drive_poll();
       CHECK_EQ(devices_drive_state(), DEVICES_DRIVE_NONE);
       /* gone: nothing opens */
-      CHECK_STR(rom_source_read("usb:/NES/Zelda (USA).nes", &image, &size), "The file cannot be opened");
+      CHECK_STR(rom_source_read("usb:/NES/Zelda (USA).nes", &image, &size), "Can't open the file");
       CHECK_EQ(rom_source_peek("usb:/NES/Zelda (USA).nes", peek, 16), 0);
       /* plugged in again: the same call reads the game */
       fake_drive_in();
