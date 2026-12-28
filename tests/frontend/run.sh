@@ -155,7 +155,7 @@ pad = [[1, 0], [2, 0], [3, 0], [4, 0], [6, 8], [5, 7], [14, 0], [13, 0], [0, 0],
 for word in sys.argv[2].split():
     action, k = word.split(":")
     keys[int(action)] = [int(x) for x in k.split(",")]
-data = bytes([14, 2, 0, 0, 0, 0, 1] + [0] * 9 + sum(keys, []) + sum(pad, []))
+data = bytes([14, 2, 0, 0, 0, 0, 1, 0, 0, 0, int(os.environ.get("SWIPE", "0"))] + [0] * 5 + sum(keys, []) + sum(pad, []))
 area = (b"NS\x01" + bytes([len(data)]) + data).ljust(4096, b"\0")   # (no sum: as an early build left it)
 open(sys.argv[1], "wb").write(os.urandom(300000) + area + b"NESNSETS" + struct.pack("<II", 4 + len(data), 4096))
 PY
@@ -167,6 +167,26 @@ KEEP=1 run my-keys landscape 300 "500:5,600:-,800:8,900:-,1100:5,1200:-,1400:DEL
 expect my-keys "ROM selected: .*Mario3.nes.tns"
 expect my-keys "ROM selected: .*Mario.nes.tns"
 expect my-keys "ROM browser exited"
+# The touchpad: a corner as it comes is both its arrows, set as A it is A alone (up right: a jump, still running); a
+# swipe is nothing as it comes, and with Settings > More > Swipe on it walks as the right arrow does, and moves in the
+# list. (The pictures: the rebind cases' run and jump above.)
+run corner landscape 300 "500:ENTER,600:-,3500:ENTER,3600:-,5000:UPRIGHT,8000:=t-corner,8500:HOME"
+cmp -s $OUT/t-corner.ppm $OUT/r-ref-none.ppm || { echo "frontend: corner: up right doesn't run as the right arrow does"; bad=1; }
+keys_set $B/calc-corner-a "4:130,0"
+KEEP=1 run corner-a landscape 300 "$(J=${JUMP//X/UPRIGHT}; echo ${J//Y/t-corner-a})"
+cmp -s $OUT/t-corner-a.ppm $OUT/r-ref-jump.ppm || { echo "frontend: corner-a: a corner set as A doesn't jump as A does"; bad=1; }
+SWIPES="500:SWIPEDOWN,600:-,800:SWIPEUP,900:-,1100:ENTER,1200:-,4100:ENTER,4200:-,5600:SWIPERIGHT,6600:SWIPERIGHT+CTRL,7000:SWIPERIGHT,8600:=t-Y,9000:HOME"
+ARROWS=${SWIPES//SWIPE/}
+SWIPE=1 keys_set $B/calc-swipe ""
+KEEP=1 run swipe landscape 300 "${SWIPES//Y/swipe}"
+KEEP=1 run swipe landscape 300 "${ARROWS//Y/arrows}"
+cmp -s $OUT/t-swipe.ppm $OUT/t-arrows.ppm || { echo "frontend: swipe: swiping isn't the arrows"; bad=1; }
+keys_set $B/calc-swipe-off ""
+KEEP=1 run swipe-off landscape 300 "${SWIPES//Y/off}"
+cmp -s $OUT/t-off.ppm $OUT/t-arrows.ppm && { echo "frontend: swipe-off: a swipe moves with the setting off"; bad=1; }
+SWIPE=1 keys_set $B/calc-swipe-list ""
+KEEP=1 run swipe-list landscape 300 "500:SWIPEDOWN,600:-,1100:CTRL,1200:-,3000:HOME"
+expect swipe-list "ROM selected: .*Mario3.nes.tns"
 # As NesNspire comes: ctrl starts a game in the list and shift leaves it; 2 moves down, 5 is no key
 run list-ctrl landscape 300 "500:5,600:-,800:2,900:-,1100:CTRL,1200:-,3000:HOME"
 expect list-ctrl "ROM selected: .*Mario3.nes.tns"

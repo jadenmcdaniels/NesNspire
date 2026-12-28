@@ -229,16 +229,22 @@ check "every setting at its other end: the longest values fit their tiles" \
     "shot settings_all_changed Settings:0;shot more_all_changed More:0;result RESUME;settings 20,0,4,1,1,1;" \
     "${GAME[@]}" --set 20,0,4,1,1,1 menu "$S shot:settings_all_changed down down enter shot:more_all_changed esc esc esc"
 check "ABOUT (on MORE): the page; esc or menu back to its tile" \
-    "shot more_about_tile More:4;shot about About:0;at About:0;at More:4;result RESUME;$D" \
+    "shot more_about_tile More:5;shot about About:0;at About:0;at More:5;result RESUME;$D" \
     "${GAME[@]}" menu "$M left shot:more_about_tile enter shot:about enter ? menu ? esc esc esc"
 check "RESET GAME (on MORE) asks; keep playing (picked first) goes back to the tile" \
-    "shot more_reset_tile More:3;shot question_reset dialog:0;at More:3;result RESUME;$D" \
-    "${GAME[@]}" menu "$M right right right shot:more_reset_tile enter shot:question_reset enter ? esc esc esc"
+    "shot more_reset_tile More:4;shot question_reset dialog:0;at More:4;result RESUME;$D" \
+    "${GAME[@]}" menu "$M right right right right shot:more_reset_tile enter shot:question_reset enter ? esc esc esc"
 check "RESET GAME; reset" "shot question_reset_picked dialog:1;result RESET;$D" \
-    "${GAME[@]}" menu "$M right right right enter right shot:question_reset_picked enter"
+    "${GAME[@]}" menu "$M right right right right enter right shot:question_reset_picked enter"
 check "FAST FORWARD (on MORE): Toggle; enter: Hold, kept" \
     "shot more_ff_toggle More:2;host changed 14,2,0,0,0,0;shot more_ff_hold More:2;result RESUME;${D}fast forward hold;" \
     "${GAME[@]}" menu "$M right right shot:more_ff_toggle enter shot:more_ff_hold esc esc esc"
+check "SWIPE (on MORE): off; enter: a swipe moves, in the menu at once; kept" \
+    "shot more_swipe_off More:3;host changed 14,2,0,0,0,0;shot more_swipe_move More:3;at More:4;at More:3;at More:0;at More:3;result RESUME;${D}swipe moves;" \
+    "${GAME[@]}" menu "$M down key:136 shot:more_swipe_off enter shot:more_swipe_move key:136 ? key:135 ? key:133 ? key:134 ? esc esc esc"
+check "SWIPE on: the tiles of SAVES; a swipe set as a key is that key's" \
+    "at saves:1;at saves:4;at saves:4;at saves:3;result RESUME;${D}keys 11=133,0 pad 11=0,0;swipe moves;" \
+    "${GAME[@]}" --swipe --keys "11:133" menu "key:136 ? key:134 ? key:133 ? key:135 ? esc"
 
 # ---- KEYS: a line each thing a key does (17), then RESET KEYS. Enter, then a key: that key is the line's only one;
 # tab, then a key: one more; D or del: none; esc while a key is waited for: nothing changes. A key another line has is
@@ -251,6 +257,9 @@ check "KEYS: the page; up and down along the list, going round; esc back to its 
 check "KEYS: enter, then a key: A's only key; tab, then a key: a second; del on B: none" \
     "shot keys_press_a keys_set:4;host changed 14,2,0,0,0,0;host changed 14,2,0,0,0,0;shot keys_a_two keys:4;host changed 14,2,0,0,0,0;shot keys_b_none keys:5;result RESUME;${D}keys 4=50,51 pad 4=6,8;keys 5=0,0 pad 5=5,7;" \
     "${GAME[@]}" menu "$K down down down down enter shot:keys_press_a key:50 tab key:51 shot:keys_a_two down del shot:keys_b_none esc esc esc"
+check "KEYS: a corner of the touchpad and a swipe are keys too; the drawing shows both" \
+    "shot keys_corners_free keys:4;host changed 14,2,0,0,0,0;host changed 14,2,0,0,0,0;shot keys_a_corner_swipe keys:4;shot keys_corner_marked keys:5;host changed 14,2,0,0,0,0;host changed 14,2,0,0,0,0;shot keys_b_corners keys:5;shot question_corner dialog:0;result RESUME;${D}keys 4=130,133 pad 4=6,8;keys 5=131,132 pad 5=5,7;" \
+    "${GAME[@]}" menu "$K down down down down shot:keys_corners_free enter key:130 tab key:133 shot:keys_a_corner_swipe down shot:keys_corner_marked enter key:131 tab key:132 shot:keys_b_corners down enter key:130 shot:question_corner enter esc esc esc"
 check "KEYS: esc while a key is waited for: nothing changes" "at keys_set:4;at keys:4;result RESUME;$D" \
     "${GAME[@]}" menu "$K down down down down enter ? esc ? esc esc esc"
 check "KEYS: another line's key is asked about; Keep changes nothing, Use moves it" \
@@ -286,7 +295,7 @@ check "my keys: the top row, SETTINGS' tiles, a value changed with 4 and 6 and p
     "at main:1;at main:0;at Settings:0;at Settings:3;at Settings:0;host changed 15,2,0,0,0,0;host changed 16,2,0,0,0,0;host changed 15,2,0,0,0,0;host changed 14,2,0,0,0,0;at Settings:0;at main:0;result RESUME;$D$MINE_END" \
     "${GAME[@]}" "${MINE[@]}" menu "key:103 ? key:40 ? key:87 ? key:87 ? key:103 ? key:90 key:36 key:36 key:40 key:82 ? key:82 ? key:82"
 check "my keys: MORE, CONTROLLER and ABOUT opened with del, left with var" \
-    "at Settings:5;at Controller:0;at Settings:5;at Settings:6;at More:0;at About:0;at More:4;at Settings:6;result RESUME;$D$MINE_END" \
+    "at Settings:5;at Controller:0;at Settings:5;at Settings:6;at More:0;at About:0;at More:5;at Settings:6;result RESUME;$D$MINE_END" \
     "${GAME[@]}" "${MINE[@]}" menu "key:103 key:40 key:87 key:87 key:36 key:36 ? key:90 ? key:82 ? key:36 ? key:90 ? key:40 key:90 ? key:82 ? key:82 ? key:82 key:82"
 check "my keys: BLUETOOTH's page" "at Bluetooth:1;at Bluetooth:3;at Bluetooth:0;result RESUME;$D$MINE_END" \
     "${GAME[@]}" --bt "${MINE[@]}" menu "up left down down right right right key:90 key:36 ? key:87 ? key:103 ? key:82 key:82 key:82"

@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../src/ndless/nes_platform.h"
+#include "../../src/ndless/touch.h"
 #include "fake/libndls.h"
 #include "fake/keys.h"
 
@@ -26,10 +27,11 @@ static uint32_t cost_drawn = 300;
 static int layout = PLAT_LANDSCAPE;
 static const char *outdir = ".";
 
-struct Step { uint32_t tick; uint8_t keys[128]; char shot[32]; int done; };
+struct Step { uint32_t tick; uint8_t keys[TOUCH_LAST + 1]; char shot[32]; int done; };
 static Step steps[256];
 static int step_count;
-static uint8_t keys_now[128], keys_old[128];
+static uint8_t keys_now[TOUCH_LAST + 1], keys_old[TOUCH_LAST + 1];
+static unsigned own_corners;
 static uint32_t limit_tick;
 
 static uint16_t shown[PLAT_W * PLAT_H];
@@ -44,7 +46,9 @@ static const struct { const char *name; int key; } names[] = {
   { "UP", PK_UP }, { "DOWN", PK_DOWN }, { "LEFT", PK_LEFT }, { "RIGHT", PK_RIGHT }, { "ENTER", PK_ENTER },
   { "ESC", PK_ESC }, { "MENU", PK_MENU }, { "HOME", PK_HOME }, { "S", PK_S }, { "L", PK_L }, { "P", PK_P },
   { "D", PK_D }, { "DEL", PK_DEL }, { "TAB", PK_TAB }, { "SHIFT", PK_SHIFT }, { "CTRL", PK_CTRL },
-  { "2", PK_2 }, { "4", PK_4 }, { "6", PK_6 }, { "8", PK_8 }, { "5", 87 }, { "VAR", 82 }, { "K", 50 }, { "F", 65 },   /* (K: a key nothing has at first; F: fast forward) */
+  { "2", PK_2 }, { "4", PK_4 }, { "6", PK_6 }, { "8", PK_8 }, { "5", 87 }, { "VAR", 82 }, { "K", 50 }, { "F", 65 },
+  { "UPLEFT", 129 }, { "UPRIGHT", 130 }, { "DOWNLEFT", 131 }, { "DOWNRIGHT", 132 }, { "SWIPEUP", 133 }, { "SWIPEDOWN", 134 },
+  { "SWIPELEFT", 135 }, { "SWIPERIGHT", 136 },   /* (K: a key nothing has at first; F: fast forward; from 129 on the touchpad's, touch.h) */
 };
 
 static void script_read(const char *s)
@@ -138,9 +142,19 @@ void plat_poll_game(int fast)
   vt += 3 + cost_drawn / 3;   /* a game frame's work without its picture (the menu polls too: it waits anyway) */
   memcpy(keys_old, keys_now, sizeof keys_now);
   script_run(1);
+  /* a corner is both its arrows, unless the program said it is a key of its own (touch.c, as the calculator has it) */
+  for (int c = 0; c < 4; c++)
+    if (keys_now[TOUCH_CORNER + c] && !(own_corners >> c & 1)) keys_now[c & 2 ? PK_DOWN : PK_UP] = keys_now[c & 1 ? PK_RIGHT : PK_LEFT] = 1;
 }
-int plat_key_down(int key) { return key > 0 && key < 128 && keys_now[key]; }
-int plat_key_pressed(int key) { return key > 0 && key < 128 && keys_now[key] && !keys_old[key]; }
+void plat_own_corners(unsigned corners) { own_corners = corners; }
+int plat_swiped(void)
+{
+  for (int k = TOUCH_SWIPE; k <= TOUCH_LAST; k++)
+    if (keys_old[k] && !keys_now[k]) return k;
+  return 0;
+}
+int plat_key_down(int key) { return key > 0 && key <= TOUCH_LAST && keys_now[key]; }
+int plat_key_pressed(int key) { return key > 0 && key <= TOUCH_LAST && keys_now[key] && !keys_old[key]; }
 int isKeyPressed(t_key key) { script_run(1); return plat_key_down(key); }
 int on_key_pressed(void) { return plat_key_down(PK_HOME); }
 void show_msgbox(const char *title, const char *text) { printf("MSGBOX %s: %s\n", title, text); }

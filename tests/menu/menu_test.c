@@ -373,6 +373,8 @@ static void keys_print(const nes_settings *s)
     printf("bluetooth %s\n", s->bluetooth ? "on" : "off");
   if (s->ff_hold)
     printf("fast forward hold\n");
+  if (s->swipe_move)
+    printf("swipe moves\n");
 }
 
 static int host_controllers(nes_pad_line *out, int max)
@@ -684,6 +686,8 @@ int main(int argc, char **argv)
       settings.palette = (uint8_t)v[4];
       settings.hide_edges = (uint8_t)v[5];
     }
+    else if (!strcmp(argv[i], "--swipe"))
+      settings.swipe_move = 1;
     else if (!strcmp(argv[i], "--keys") && i + 1 < argc)
     {
       const char *p = argv[++i];

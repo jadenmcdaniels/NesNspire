@@ -20,7 +20,7 @@ uint32_t  menu_port_time(void);            /* seconds since 1970 */
 /* What a key is in the menus: which key that is, the player's settings say (nes_menu_key, nes_menu.h). */
 enum { MK_UP, MK_DOWN, MK_LEFT, MK_RIGHT, MK_ENTER, MK_ESC, MK_MENU, MK_S, MK_D, MK_DEL, MK_TAB, MK_COUNT };
 /* Settings > Keys, waiting for the key to set: a calculator key that went down at the last poll (nes_platform.h's
- * numbers, 1-128; the lowest when several did), 0 none; a controller's button that did (1 + nes_devices.h's bit),
+ * numbers, 1 to nes_menu.h's NES_KEYS; a swipe when it is over), 0 none; a controller's button that did (1 + nes_devices.h's bit),
  * 0 none; the first controller's name, NULL while none is in. */
 int         menu_port_key_new(void);
 int         menu_port_pad_new(void);

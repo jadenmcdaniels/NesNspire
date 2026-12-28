@@ -6,6 +6,7 @@
  * everywhere. */
 
 #include "nes_menu_screens.h"
+#include "nes_menu.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -621,6 +622,19 @@ static int key_state(const struct ui_controls_view *v, int k, const struct ui_co
   return r == v->picked ? KS_LIT : KS_MARK;
 }
 
+/* A small arrow into a corner: five pixels of a diagonal and its two barbs; dx, dy: which corner. */
+static void kp_corner(int x, int y, int dx, int dy)
+{
+  int i;
+  for (i = -2; i <= 2; i++)
+    ui_rect(x + i * dx, y + i * dy, 1, 1, UI_MUTED);
+  for (i = 0; i < 3; i++)
+  {
+    ui_rect(x + (i - 1) * dx, y + 2 * dy, 1, 1, UI_MUTED);
+    ui_rect(x + 2 * dx, y + (i - 1) * dy, 1, 1, UI_MUTED);
+  }
+}
+
 /* The touchpad: its four edges are the arrow keys (113 up, 117 down, 119 left, 115 right), drawn as the other
  * keys are: what is on each (an arrow as they come), its own arrow in grey when nothing is. */
 static void kp_touchpad(const struct ui_controls_view *v)
@@ -634,6 +648,30 @@ static void kp_touchpad(const struct ui_controls_view *v)
   {
     int st = key_state(v, keys[i], &row);
     kp_draw_key(30 + at[i][0] - 10, at[i][1], 20, 13, st, row, arrows[i]);
+  }
+  /* the corners (129 on): what is on each, a small grey arrow that way when nothing is (it is then both arrows) */
+  for (i = 0; i < 4; i++)
+  {
+    int right = i & 1, down = i >> 1, x = right ? 114 : 30, y = down ? 30 : 0;
+    int st = key_state(v, NES_KEY_CORNER + i, &row);
+    if (row)
+      kp_draw_key(x, y, 24, 13, st, row, NULL);
+    else
+      kp_corner(KP_X + x + 12, KP_Y + y + 6, right ? 1 : -1, down ? 1 : -1);
+  }
+  /* the middle: "swipe", black when a swipe does something, the block when it is the picked line's */
+  {
+    static const struct ui_control_row swipe = { .mark = "swipe" };
+    int st = v->swipe_move ? KS_MARK : KS_NONE;
+    for (i = 0; i < 4; i++)
+    {
+      int s = key_state(v, NES_KEY_SWIPE + i, &row);
+      if (s == KS_LIT || (s == KS_MARK && st == KS_NONE))
+        st = s;
+    }
+    kp_draw_key(68, 15, 32, 13, st, &swipe, NULL);
+    if (st == KS_NONE)
+      ui_text_center(KP_X + 84, KP_Y + 15 + 10, "swipe", &ui_font_small, UI_MUTED);
   }
 }
 

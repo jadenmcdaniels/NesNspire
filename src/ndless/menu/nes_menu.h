@@ -25,6 +25,11 @@ enum {
 };
 #define NES_ACT_BUTTONS (NES_ACT_TURBO_B + 1)   /* the NES's own: a second controller plays these too */
 #define NES_KEY_SLOTS 2                         /* keys an action can have, and buttons */
+/* The keys' numbers (nes_platform.h's): the keypad's 1 to 128, then the touchpad's (touch.h): a click on a corner (up
+ * left, up right, down left, down right) and a swipe (up, down, left, right). */
+#define NES_KEY_CORNER 129
+#define NES_KEY_SWIPE  133
+#define NES_KEYS       136
 
 typedef struct {
   uint8_t volume;        /* 0..20 */
@@ -38,9 +43,10 @@ typedef struct {
   uint8_t bluetooth_set; /* 1: the player set the switch; 0: a file from before Bluetooth came on by default (it
                             is then on, as gpSP has it) */
   uint8_t ff_hold;       /* fast forward's key: 0 toggles it (a press on, a press off), 1 while it is held */
-  uint8_t reserved[6];
+  uint8_t swipe_move;    /* 1: a swipe on the touchpad moves, as the arrows do, beside the keys set for that */
+  uint8_t reserved[5];
   /* (from here on: a file of a build without them leaves them at their defaults) */
-  uint8_t keys[NES_ACTIONS][NES_KEY_SLOTS];   /* the calculator's keys (nes_platform.h's numbers, 1-128), 0 none */
+  uint8_t keys[NES_ACTIONS][NES_KEY_SLOTS];   /* the calculator's keys (1 to NES_KEYS), 0 none */
   uint8_t pad[NES_ACTIONS][NES_KEY_SLOTS];    /* a controller's buttons: 1 + the button's bit (nes_devices.h's
                                                  DEVICES_PAD_*, by its place on the controller), 0 none */
 } nes_settings;
@@ -51,6 +57,11 @@ void nes_keys_defaults(nes_settings *s);
 const char *nes_key_name(int key);
 /* A controller button's (1 + its bit) name: by its place, as the pad library has it ("Bottom", "L1", "Start"). */
 const char *nes_pad_name(int button);
+/* 1: some line of Settings > Keys has this calculator key. */
+int nes_key_set(const nes_settings *s, int key);
+/* The direction a swipe's key moves in when it has no line of its own and swipe_move is on: NES_ACT_UP, DOWN, LEFT or
+ * RIGHT; -1: none. */
+int nes_swipe_move(const nes_settings *s, int key);
 /* What a calculator key, or a controller's button, is in the menus: menu_port.h's MK_*, -1 nothing. No key is the
  * menus' own: the ones set as Up, Down, Left, Right, A (select) and B (back) in Settings > Keys are those here too,
  * whichever they are, and the Menu line's closes the menu. The arrows, enter and esc do it as well while they are

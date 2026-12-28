@@ -76,7 +76,8 @@ static void test_menu_keys(void) {
   CHECK_EQ(nes_menu_key(&s, KEY_R), -1);
   CHECK_EQ(nes_menu_key(&s, ON), -1);
   CHECK_EQ(nes_menu_key(&s, 0), -1);
-  CHECK_EQ(nes_menu_key(&s, 129), -1);
+  for (int k = NES_KEY_CORNER; k <= NES_KEYS + 1; ++k)
+    CHECK_EQ(nes_menu_key(&s, k), -1);           /* (the corners and swipes are nothing until set) */
   CHECK_EQ(nes_menu_button(&s, 1), MK_UP);
   CHECK_EQ(nes_menu_button(&s, 5), MK_ESC);      /* the bottom button, B */
   CHECK_EQ(nes_menu_button(&s, 6), MK_ENTER);    /* the right one, A */
@@ -100,6 +101,27 @@ static void test_menu_keys(void) {
   CHECK_EQ(nes_menu_key(&s, ESC), MK_ESC);
   CHECK_EQ(nes_menu_key_shown(&s, MK_D), KEY_D);
   CHECK_EQ(nes_menu_key_shown(&s, MK_DEL), 0);
+
+  /* the touchpad's corners and swipes: keys as the others once set; the swipes with no line move when that is on */
+  nes_settings_defaults(&s);
+  CHECK(!nes_key_set(&s, 130) && !nes_key_set(&s, 0) && nes_key_set(&s, KEY_8));
+  CHECK_EQ(nes_swipe_move(&s, NES_KEY_SWIPE), -1);
+  set(&s, NES_ACT_A, NES_KEY_CORNER + 1, 0);
+  set(&s, NES_ACT_FAST_FORWARD, NES_KEY_SWIPE, 0);
+  s.swipe_move = 1;
+  CHECK(nes_key_set(&s, NES_KEY_CORNER + 1));
+  CHECK_EQ(nes_menu_key(&s, NES_KEY_CORNER + 1), MK_ENTER);
+  CHECK_EQ(nes_menu_key(&s, NES_KEY_CORNER), -1);
+  CHECK_EQ(nes_menu_key(&s, NES_KEY_SWIPE), -1);       /* (fast forward's) */
+  CHECK_EQ(nes_menu_key(&s, NES_KEY_SWIPE + 1), MK_DOWN);
+  CHECK_EQ(nes_menu_key(&s, NES_KEY_SWIPE + 2), MK_LEFT);
+  CHECK_EQ(nes_menu_key(&s, NES_KEY_SWIPE + 3), MK_RIGHT);
+  CHECK_EQ(nes_swipe_move(&s, NES_KEY_SWIPE), -1);
+  CHECK_EQ(nes_swipe_move(&s, NES_KEY_SWIPE + 3), NES_ACT_RIGHT);
+  CHECK_EQ(nes_swipe_move(&s, NES_KEYS + 1), -1);
+  CHECK_EQ(nes_swipe_move(&s, KEY_8), -1);
+  CHECK_EQ(nes_menu_key_shown(&s, MK_UP), UP);
+  CHECK(nes_key_name(NES_KEYS) && !nes_key_name(NES_KEYS + 1));
 
   /* W A S D: saving and deleting go to the next letters */
   nes_settings_defaults(&s);
@@ -162,6 +184,7 @@ int main(void) {
   CHECK_EQ(d.bluetooth, 1);   /* (on, as gpSP 2.0) */
   CHECK_EQ(d.bluetooth_set, 0);
   CHECK_EQ(d.ff_hold, 0);   /* (fast forward toggles) */
+  CHECK_EQ(d.swipe_move, 0);
   CHECK_EQ(d.full_colour, 0);
   CHECK_EQ(d.keys[NES_ACT_A][0], 122);   /* ctrl */
   CHECK_EQ(d.keys[NES_ACT_MENU][0], 102);
@@ -188,7 +211,8 @@ int main(void) {
   s.bluetooth_set = 1;    /* switched off by the player: kept */
   s.full_colour = 1;
   s.ff_hold = 1;
-  s.reserved[5] = 0x5A;   /* a later build's setting comes back as it was */
+  s.swipe_move = 1;
+  s.reserved[4] = 0x5A;   /* a later build's setting comes back as it was */
   s.keys[NES_ACT_A][0] = 50;   /* K */
   s.keys[NES_ACT_A][1] = 51;   /* J */
   s.keys[NES_ACT_TURBO_B][0] = 23;
@@ -220,6 +244,7 @@ int main(void) {
     bad.bluetooth = 2;
     bad.full_colour = 2;
     bad.ff_hold = 7;
+    bad.swipe_move = 3;
     CHECK_EQ(nes_settings_save(PROGRAM, &bad), 0);
     CHECK_EQ(nes_settings_load(PROGRAM, &got), 0);
     CHECK_EQ(got.volume, d.volume);
@@ -231,7 +256,8 @@ int main(void) {
     CHECK_EQ(got.bluetooth, d.bluetooth);
     CHECK_EQ(got.full_colour, d.full_colour);
     CHECK_EQ(got.ff_hold, d.ff_hold);
-    CHECK_EQ(got.reserved[5], 0x5A);
+    CHECK_EQ(got.swipe_move, d.swipe_move);
+    CHECK_EQ(got.reserved[4], 0x5A);
   }
 
   /* Bluetooth off in a file whose switch the player never set (a build from before it came on by default): on */

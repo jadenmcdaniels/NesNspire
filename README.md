@@ -109,6 +109,11 @@ adds a second key, D clears the line. A key that already does something else is 
 controller plugged in, the right arrow shows its buttons, set the same way (they apply to both players'
 controllers). Reset keys at the bottom puts everything back. The Menu line always keeps a calculator key.
 
+The touchpad counts as keys too. Clicking a corner presses both arrows next to it, so diagonals work without setting
+anything. In Settings > Keys you can also give a corner its own job, or use a swipe: up, down, left or right. A swipe
+lasts until you lift your finger. To move by swiping, turn on Settings > More > Swipe. It works alongside your other
+keys, diagonals included.
+
 The menu and the game list use your keys too: whatever you set for Up, Down, Left and Right moves, A selects and B
 goes back. The arrows, enter and esc also work, unless you set them to something else. In the menu, S saves over a
 state and D deletes it. If you use S or D to move, other keys take over, and the bottom of the screen shows which.

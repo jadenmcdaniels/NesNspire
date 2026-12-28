@@ -71,6 +71,11 @@ void plat_poll(void);
 void plat_poll_game(int fast);
 int  plat_key_down(int key);
 int  plat_key_pressed(int key);      /* went down at the last poll */
+/* The touchpad's corners and swipes are keys too, 129 to 136 (touch.h). A clicked corner is both its arrows as well,
+ * but for the ones the player set as keys (a bit each, from 129 up). plat_swiped: the key of the swipe that ended at
+ * the last poll, the finger lifted, or 0. In a game's poll a swipe can be two ways at once, in the others one. */
+void plat_own_corners(unsigned corners);
+int  plat_swiped(void);
 
 /* ---- frames.
  * A whole 320x240 5:6:5 landscape picture (the ROM list, the menu): */

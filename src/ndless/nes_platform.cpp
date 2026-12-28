@@ -39,6 +39,7 @@
 #include <string.h>
 #include <time.h>
 #include "nes_platform.h"
+#include "touch.h"
 #include "tickrate.h"
 extern "C" {
 #include "ptimer.h"
@@ -301,15 +302,18 @@ void plat_wait_until(uint32_t tick)
 
 /* ---------------------------------------------------------------- the keys ---- */
 
-static uint32_t keys_now[4], keys_old[4];
+static uint32_t keys_now[5], keys_old[5];   /* the keypad's four words, then the touchpad's own keys (touch.h) */
 static int has_pad;
-static uint32_t pad_arrows, pad_read_at;   /* the touchpad's last arrows, and when they were read */
+static uint32_t pad_arrows, pad_more, pad_read_at;   /* the touchpad's last keys, and when they were read */
+static unsigned own_corners;
+static touch_t touch;
 static int pad_kept;
 plat_times_t plat_times;
 
-void plat_poll(void) { plat_poll_game(0); }
+void plat_own_corners(unsigned corners) { own_corners = corners; }
+int plat_swiped(void) { return touch_swiped(&touch); }
 
-void plat_poll_game(int fast)
+static void poll_keys(int fast, int ways)
 {
     volatile uint32_t *kp = (volatile uint32_t *) 0x900E0010;
     memcpy(keys_old, keys_now, sizeof keys_now);
@@ -323,32 +327,38 @@ void plat_poll_game(int fast)
         /* (without a timer the ticks stand still in fast forward: read every frame then) */
         if (fast && pad_kept && timer_mode && t0 - pad_read_at < TICK_HZ / 60) {
             keys_now[3] = (keys_now[3] & 0xFF00FFFD) | pad_arrows;
+            keys_now[4] = pad_more;
             return;
         }
         touchpad_report_t report;
-        uint32_t arrows = 0;
         memset(&report, 0, sizeof report);
         touchpad_scan(&report);
         plat_times.pad_ticks += plat_ticks() - t0;
         plat_times.pad_reads++;
+        touchpad_info_t *info = touchpad_getinfo();   /* (kept by Ndless: the scan has just asked) */
+        touch_in in = { report.contact != 0, 1, 0, report.x, report.y, info ? info->width : 0 };
         switch ((tpad_arrow_t) report.arrow) {
-        case TPAD_ARROW_UP:        arrows = 0x00010000; break;
-        case TPAD_ARROW_UPRIGHT:   arrows = 0x00050000; break;
-        case TPAD_ARROW_RIGHT:     arrows = 0x00040000; break;
-        case TPAD_ARROW_RIGHTDOWN: arrows = 0x00140000; break;
-        case TPAD_ARROW_DOWN:      arrows = 0x00100000; break;
-        case TPAD_ARROW_DOWNLEFT:  arrows = 0x00500000; break;
-        case TPAD_ARROW_LEFT:      arrows = 0x00400000; break;
-        case TPAD_ARROW_LEFTUP:    arrows = 0x00410000; break;
-        case TPAD_ARROW_CLICK:     arrows = 0x00000002; break;
-        default: break;
+        case TPAD_ARROW_UP:        in.clicked = TOUCH_UP; break;
+        case TPAD_ARROW_UPRIGHT:   in.clicked = TOUCH_UP | TOUCH_RIGHT; break;
+        case TPAD_ARROW_RIGHT:     in.clicked = TOUCH_RIGHT; break;
+        case TPAD_ARROW_RIGHTDOWN: in.clicked = TOUCH_DOWN | TOUCH_RIGHT; break;
+        case TPAD_ARROW_DOWN:      in.clicked = TOUCH_DOWN; break;
+        case TPAD_ARROW_DOWNLEFT:  in.clicked = TOUCH_DOWN | TOUCH_LEFT; break;
+        case TPAD_ARROW_LEFT:      in.clicked = TOUCH_LEFT; break;
+        case TPAD_ARROW_LEFTUP:    in.clicked = TOUCH_UP | TOUCH_LEFT; break;
+        case TPAD_ARROW_CLICK:     break;
+        default:                   in.pressed = 0; break;
         }
-        keys_now[3] = (keys_now[3] & 0xFF00FFFD) | arrows;
-        pad_arrows = arrows;
+        touch_look(&touch, &in, ways, own_corners, &pad_arrows, &pad_more);
+        keys_now[3] = (keys_now[3] & 0xFF00FFFD) | pad_arrows;
+        keys_now[4] = pad_more;
         pad_read_at = t0;
         pad_kept = fast;
     }
 }
+
+void plat_poll(void) { poll_keys(0, 4); }
+void plat_poll_game(int fast) { poll_keys(fast, 8); }
 
 int plat_keys_raw(void)
 {
@@ -363,13 +373,13 @@ int plat_keys_raw(void)
 
 int plat_key_down(int key)
 {
-    if (key <= 0 || key > 128) return 0;
+    if (key <= 0 || key > TOUCH_LAST) return 0;
     return (keys_now[(key - 1) >> 5] >> ((key - 1) & 31)) & 1;
 }
 
 int plat_key_pressed(int key)
 {
-    if (key <= 0 || key > 128) return 0;
+    if (key <= 0 || key > TOUCH_LAST) return 0;
     return ((keys_now[(key - 1) >> 5] & ~keys_old[(key - 1) >> 5]) >> ((key - 1) & 31)) & 1;
 }
 

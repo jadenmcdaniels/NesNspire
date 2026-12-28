@@ -124,8 +124,13 @@ int selfstore_write(const char *program_path, const void *data, size_t length)
 /* ---- The keys (nes_menu.h): their names, and what each does as NesNspire comes ---- */
 
 /* gpSP's names (its nspire_keys.c), by key number: 1 + the key's bit in the keypad's four words. The touchpad's
- * arrows and the On key are NesNspire's words for them. */
-static const char *const key_names[129] = {
+ * arrows and the On key are NesNspire's words for them; its corners and swipes have the arrows' signs
+ * (nspire_ui.h's UI_ARROW_*). */
+#define AR_L "\x05"
+#define AR_U "\x06"
+#define AR_R "\x07"
+#define AR_D "\x08"
+static const char *const key_names[NES_KEYS + 1] = {
   NULL,
   "return", "enter", NULL, "(-)", "space", "Z", "Y", "0", "?!", "on", NULL, NULL, NULL, NULL, NULL, NULL,
   "X", "W", "V", "3", "U", "T", "S", "1", "pi", "trig", "10^x", NULL, NULL, NULL, NULL, NULL,
@@ -135,11 +140,13 @@ static const char *const key_names[129] = {
   NULL, "var", "-", ")", ".", "(", "5", "cat", "frac", "del", "scratch", NULL, NULL, NULL, NULL, NULL,
   "flag", "click", "+", "doc", "2", "menu", "8", "esc", NULL, "tab", NULL, NULL, NULL, NULL, NULL, NULL,
   "up", NULL, "right", NULL, "down", NULL, "left", NULL, "shift", "ctrl", ",", NULL, NULL, NULL, NULL, NULL,
+  "pad " AR_U AR_L, "pad " AR_U AR_R, "pad " AR_D AR_L, "pad " AR_D AR_R,
+  "swipe " AR_U, "swipe " AR_D, "swipe " AR_L, "swipe " AR_R,
 };
 
 const char *nes_key_name(int key)
 {
-  return key > 0 && key <= 128 ? key_names[key] : NULL;
+  return key > 0 && key <= NES_KEYS ? key_names[key] : NULL;
 }
 
 /* by the bit: the D-pad, the face buttons by their places, the shoulders, ... (usbpad.h's order) */
@@ -203,6 +210,24 @@ static int keys_valid(const nes_settings *s)
       if ((s->keys[a][k] && !nes_key_name(s->keys[a][k])) || (s->pad[a][k] && !nes_pad_name(s->pad[a][k])))
         return 0;
   return 1;
+}
+
+int nes_key_set(const nes_settings *s, int key)
+{
+  int a, k;
+  for (a = 0; a < NES_ACTIONS; a++)
+    for (k = 0; k < NES_KEY_SLOTS; k++)
+      if (key && s->keys[a][k] == key)
+        return 1;
+  return 0;
+}
+
+int nes_swipe_move(const nes_settings *s, int key)
+{
+  static const uint8_t way[4] = { NES_ACT_UP, NES_ACT_DOWN, NES_ACT_LEFT, NES_ACT_RIGHT };
+  if (!s->swipe_move || key < NES_KEY_SWIPE || key > NES_KEYS || nes_key_set(s, key))
+    return -1;
+  return way[key - NES_KEY_SWIPE];
 }
 
 /* ---- What a key is in the menus (nes_menu.h) ----
@@ -291,9 +316,11 @@ static int letter_of(const nes_settings *s, int mk)
 int nes_menu_key(const nes_settings *s, int key)
 {
   int m;
-  if (key <= 0 || key > 128)
+  if (key <= 0 || key > NES_KEYS)
     return -1;
-  m = move_of(s, 0, key);
+  m = nes_swipe_move(s, key);
+  if (m < 0)
+    m = move_of(s, 0, key);   /* (the moves are in the actions' order) */
   if (m >= 0)
     return moves[m].mk;
   if (key == K_MENU || has(s->keys[NES_ACT_MENU], key))
@@ -331,7 +358,7 @@ int nes_menu_key_shown(const nes_settings *s, int mk)
   for (k = 0; k < MOVES; k++)
     if (moves[k].mk == mk && s->keys[moves[k].action][0])
       return s->keys[moves[k].action][0];
-  for (k = 1; k <= 128; k++)
+  for (k = 1; k <= NES_KEYS; k++)
     if (key_names[k] && nes_menu_key(s, k) == mk)
       return k;
   return 0;
@@ -402,6 +429,8 @@ int nes_settings_load(const char *program_path, nes_settings *s)
     s->full_colour = d.full_colour;
   if (s->ff_hold > 1)
     s->ff_hold = d.ff_hold;
+  if (s->swipe_move > 1)
+    s->swipe_move = d.swipe_move;
   return 0;
 }
 

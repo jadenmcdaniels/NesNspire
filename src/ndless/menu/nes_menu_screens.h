@@ -176,6 +176,7 @@ struct ui_controls_view
   int capturing;          /* the picked line waits for its key */
   const char *band;       /* the band's words (what just happened, what is waited for), or NULL: its keys */
   const char *const *keys;   /* the band's keys, pairs, NULL-ended */
+  int swipe_move;          /* (NesNspire) a swipe moves without a line of its own */
 };
 void ui_controls_draw(const struct ui_controls_view *v);
 /* The lines of the list on the screen at once. */

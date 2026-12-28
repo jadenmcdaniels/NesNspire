@@ -878,6 +878,14 @@ static void apply_nes_palette(const WORD *palette) {
 }
 
 // The settings as the game runs by them
+// The touchpad's corners that are keys of their own (Settings > Keys): the others are their two arrows
+static void apply_corners(void) {
+  unsigned own = 0;
+  for (int c = 0; c < 4; ++c)
+    if (nes_key_set(&settings, NES_KEY_CORNER + c)) own |= 1u << c;
+  plat_own_corners(own);
+}
+
 static void apply_settings(void) {
   if (settings.screen_size > 2) settings.screen_size = 2;
   apply_nes_palette(settings.palette ? NtscNesPalette : DefaultNesPalette);
@@ -886,6 +894,7 @@ static void apply_settings(void) {
   pacer.manual = settings.frameskip > 4 ? 0 : settings.frameskip;
   devices_sound_volume(settings.volume);
   devices_bluetooth_set(settings.bluetooth);
+  apply_corners();
   ++frame_look;
 }
 
@@ -1073,7 +1082,7 @@ uint32_t menu_port_time(void) { return plat_time(); }
 
 // What the keys and buttons are in the menus and the game lists, the player's settings say (nes_menu.h)
 static bool menu_key_down(int mk) {      // the calculator's own keys
-  for (int k = 1; k <= 128; ++k)
+  for (int k = 1; k <= NES_KEYS; ++k)
     if (plat_key_down(k) && nes_menu_key(&settings, k) == mk) return true;
   return false;
 }
@@ -1086,7 +1095,7 @@ int menu_port_down(int key) {
   return menu_key_down(key) || menu_button_in(menu_pad_now, key);
 }
 int menu_port_pressed(int key) {
-  for (int k = 1; k <= 128; ++k)
+  for (int k = 1; k <= NES_KEYS; ++k)
     if (plat_key_pressed(k) && nes_menu_key(&settings, k) == key) return 1;
   return menu_button_in(menu_pad_now & ~menu_pad_old, key);
 }
@@ -1095,12 +1104,15 @@ static bool list_on_key(void) {
   return plat_key_down(PK_HOME) && nes_menu_key(&settings, PK_HOME) < 0;
 }
 
-// Settings > Keys: the key that went down at the last poll (1 to 128, nes_platform.h's numbers), or 0; a
+// Settings > Keys: the key that went down at the last poll (nes_platform.h's numbers), or 0: a corner of the touchpad
+// before the arrows it may be too, a swipe once the finger has lifted (it may have been on its way to a click); a
 // controller's button (1 + its bit), or 0; the first player's controller's name, or NULL with none in
 int menu_port_key_new(void) {
-  for (int k = 1; k <= 128; ++k)
+  for (int c = 0; c < 4; ++c)
+    if (plat_key_pressed(NES_KEY_CORNER + c)) return NES_KEY_CORNER + c;
+  for (int k = 1; k < NES_KEY_CORNER; ++k)
     if (plat_key_pressed(k)) return k;
-  return 0;
+  return plat_swiped();
 }
 int menu_port_pad_new(void) {
   uint32_t b = menu_pad_now & ~menu_pad_old;
@@ -1314,6 +1326,9 @@ static DWORD nes_pad_of(bool keys, uint32_t buttons, bool turbo_on) {
   DWORD v = 0;
   for (unsigned i = 0; i < sizeof(map) / sizeof(map[0]); ++i)
     if (bound_down(map[i].action, keys, buttons)) v |= 1u << map[i].bit;
+  // (Settings > More > Swipe: the swipes that have no line of their own)
+  for (int w = 0; keys && w < 4; ++w)
+    if (plat_key_down(NES_KEY_SWIPE + w) && nes_swipe_move(&settings, NES_KEY_SWIPE + w) >= 0) v |= 0x10u << w;
   if (turbo_on && bound_down(NES_ACT_TURBO_A, keys, buttons)) v |= 1u << 0;
   if (turbo_on && bound_down(NES_ACT_TURBO_B, keys, buttons)) v |= 1u << 1;
   if ((v & 0xC0) == 0xC0) v &= ~(DWORD)0xC0;
@@ -2042,6 +2057,7 @@ int main(int argc, char *argv[]) {
   // the settings are kept in the program's own file (defaults when there are none yet)
   if (!program_path[0] || nes_settings_load(program_path, &settings) != 0)
     nes_settings_defaults(&settings);
+  apply_corners();
 
   static const char *const credits[] = {
     "Port\tMalik Idrees Hasan Khan",

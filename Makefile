@@ -10,6 +10,7 @@ OBJS := \
 	src/ndless/InfoNES_System_Ndless.o \
 	src/ndless/nes_platform.o \
 	src/ndless/pacer.o \
+	src/ndless/touch.o \
 	src/ndless/ptimer.o \
 	src/ndless/tickrate.o \
 	src/ndless/rom_source.o \

@@ -501,7 +501,7 @@ static int saves_key(int a)
  * MORE. Neither scrolls. */
 
 enum { SET_DISK, SET_VOLUME, SET_SCREEN, SET_FPS, SET_PALETTE, SET_KEYS, SET_CONTROLLER, SET_BLUETOOTH, SET_MORE,
-       SET_FRAMESKIP, SET_EDGES, SET_MODE, SET_FF, SET_RESET, SET_ABOUT, SETS };
+       SET_FRAMESKIP, SET_EDGES, SET_MODE, SET_FF, SET_SWIPE, SET_RESET, SET_ABOUT, SETS };
 enum { PAGE_SETTINGS, PAGE_MORE };
 #define TILES_LEAVE (-2)   /* (tiles_key: esc on MORE's tiles, back to Settings) */
 
@@ -515,7 +515,7 @@ static const struct
   { "FPS counter", 2, PAGE_SETTINGS }, { "Palette", 2, PAGE_SETTINGS }, { "Keys", 0, PAGE_SETTINGS },
   { "Controller", 0, PAGE_SETTINGS }, { "Bluetooth", 0, PAGE_SETTINGS }, { "More", 0, PAGE_SETTINGS },
   { "Frameskip", 5, PAGE_MORE }, { "Edges", 2, PAGE_MORE }, { "Screen mode", 2, PAGE_MORE },
-  { "Fast forward", 2, PAGE_MORE }, { "Reset game", 0, PAGE_MORE }, { "About", 0, PAGE_MORE },
+  { "Fast forward", 2, PAGE_MORE }, { "Swipe", 2, PAGE_MORE }, { "Reset game", 0, PAGE_MORE }, { "About", 0, PAGE_MORE },
 };
 
 /* (the Disk tile only for a Disk System game, the Bluetooth tile only with a host that has Bluetooth, the Screen
@@ -561,6 +561,7 @@ static uint8_t *set_value(int i)
     case SET_EDGES: return &s->hide_edges;
     case SET_MODE: return &s->full_colour;
     case SET_FF: return &s->ff_hold;
+    case SET_SWIPE: return &s->swipe_move;
     default: return NULL;
   }
 }
@@ -609,6 +610,7 @@ static void set_text(int i, char *out, size_t size)
     case SET_EDGES: snprintf(out, size, "%s", v ? "Hidden" : "Shown"); break;
     case SET_MODE: snprintf(out, size, "%s", v ? "16-bit" : "Fast"); break;
     case SET_FF: snprintf(out, size, "%s", v ? "Hold" : "Toggle"); break;
+    case SET_SWIPE: snprintf(out, size, "%s", v ? "Move" : "Off"); break;
   }
 }
 
@@ -638,6 +640,7 @@ static const char *set_help(int i)
     case SET_MODE: return v ? "Slower. Use it if the screen looks wrong." : "Best speed.";
     case SET_MORE: return "Frameskip, fast forward, reset, and more.";
     case SET_FF: return v ? "Hold the key to fast forward." : "Press once to start, again to stop.";
+    case SET_SWIPE: return v ? "Slide your finger on the touchpad to move." : "Turn this on to move by swiping.";
     default: return NULL;
   }
 }
@@ -776,7 +779,7 @@ static int key_capture(struct ui_controls_view *v, int pad, int action)
 {
   char band[64];
 
-  snprintf(band, sizeof(band), pad ? "Press a button for %s" : "Press a key for %s", act_rows[action].name);
+  snprintf(band, sizeof(band), pad ? "Press a button for %s" : "Press a key or swipe for %s", act_rows[action].name);
   v->capturing = 1;
   v->band = band;
   for (;;)
@@ -873,6 +876,7 @@ static void keys_page(void)
     {
       keys_fill(pad);
       v.pad = pad;
+      v.swipe_move = host->settings->swipe_move;
       v.note = pad_name ? (pad ? pad_name : "Calculator") : NULL;
       if (v.picked < v.first)
         v.first = v.picked;

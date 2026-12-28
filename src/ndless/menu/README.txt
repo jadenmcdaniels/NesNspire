@@ -235,7 +235,8 @@ right says where):
   The band: the game's name on RESUME, "TO SLOT N" on SAVE, "SLOT N . 6 MIN AGO   S SAVE  D DELETE" on a state.
 
 SETTINGS' tiles, three across, a name over its value (as gpSP 2.0: [DISK] VOLUME SCREEN SIZE FPS COUNTER /
-PALETTE KEYS CONTROLLER / [BLUETOOTH] MORE; MORE holds FRAMESKIP EDGES [SCREEN MODE] RESET GAME ABOUT):
+PALETTE KEYS CONTROLLER / [BLUETOOTH] MORE; MORE holds FRAMESKIP EDGES [SCREEN MODE]
+FAST FORWARD SWIPE RESET GAME ABOUT):
   arrows         left and right: the tile before or after, going round; up and down: the row above or below,
                  down from the last row going round; up from the first row: the top row (on MORE: going round)
   enter          FPS COUNTER, PALETTE, EDGES, SCREEN SIZE (four values or fewer): the next value, at once
@@ -253,6 +254,8 @@ PALETTE, FPS COUNTER, QUIT), then RESET KEYS; the calculator's keypad at the rig
 does. up and down move, going round, and scroll.
   enter          then a key: the line's only key ("PRESS A KEY" while waited for; esc: nothing changes)
   tab            then a key: a second one
+                 (a key: also a click on a corner of the touchpad, "PAD" and its two arrows, and a swipe, taken when the
+                 finger lifts: NES_KEY_CORNER and NES_KEY_SWIPE. The drawing has the corners, and "swipe" in the middle)
   D, del         no key (MENU keeps one: "THE MENU NEEDS AT LEAST ONE KEY")
   left, right    with a controller in (menu_port_pad_name): its buttons, the whole width, set the same way
   A key another line has: "S IS ALREADY USED" / "IT'S SET TO SAVE STATE. USE IT FOR A INSTEAD?" (CANCEL picked
