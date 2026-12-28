@@ -303,8 +303,13 @@ void plat_wait_until(uint32_t tick)
 
 static uint32_t keys_now[4], keys_old[4];
 static int has_pad;
+static uint32_t pad_arrows, pad_read_at;   /* the touchpad's last arrows, and when they were read */
+static int pad_kept;
+plat_times_t plat_times;
 
-void plat_poll(void)
+void plat_poll(void) { plat_poll_game(0); }
+
+void plat_poll_game(int fast)
 {
     volatile uint32_t *kp = (volatile uint32_t *) 0x900E0010;
     memcpy(keys_old, keys_now, sizeof keys_now);
@@ -314,10 +319,18 @@ void plat_poll(void)
     keys_now[3] = kp[3];
     /* on touchpad keypads the arrows come from the pad */
     if (has_pad) {
+        uint32_t t0 = plat_ticks();
+        /* (without a timer the ticks stand still in fast forward: read every frame then) */
+        if (fast && pad_kept && timer_mode && t0 - pad_read_at < TICK_HZ / 60) {
+            keys_now[3] = (keys_now[3] & 0xFF00FFFD) | pad_arrows;
+            return;
+        }
         touchpad_report_t report;
         uint32_t arrows = 0;
         memset(&report, 0, sizeof report);
         touchpad_scan(&report);
+        plat_times.pad_ticks += plat_ticks() - t0;
+        plat_times.pad_reads++;
         switch ((tpad_arrow_t) report.arrow) {
         case TPAD_ARROW_UP:        arrows = 0x00010000; break;
         case TPAD_ARROW_UPRIGHT:   arrows = 0x00050000; break;
@@ -331,6 +344,9 @@ void plat_poll(void)
         default: break;
         }
         keys_now[3] = (keys_now[3] & 0xFF00FFFD) | arrows;
+        pad_arrows = arrows;
+        pad_read_at = t0;
+        pad_kept = fast;
     }
 }
 
@@ -516,11 +532,33 @@ const char *plat_output_name(void)
  * move on (bounded: an LCD that stopped costs a moment, not a hang). */
 static void lcd_leave(int k)
 {
-    uint32_t start = frame_phys[k], end = start + PIXELS * 2;
+    uint32_t start = frame_phys[k], end = start + PIXELS * 2, at = LCD_CURRENT;
+    if (at < start || at >= end) return;
+    uint32_t t0 = plat_ticks();
     for (int polls = 0; polls < 1000000; polls++) {
-        uint32_t at = LCD_CURRENT;
+        at = LCD_CURRENT;
         if (at < start || at >= end) break;
     }
+    plat_times.lcd_wait += plat_ticks() - t0;
+}
+
+int plat_refresh_rate10(void)
+{
+    if (!timer_mode || output == OUT_BLIT) return 0;
+    /* a refresh starts where the address the LCD reads goes back; each one bounded to a tenth of a second */
+    uint32_t first = 0, now = 0;
+    for (int n = 0; n <= 4; n++) {
+        uint32_t t0 = plat_ticks(), last = LCD_CURRENT;
+        for (;;) {
+            uint32_t at = LCD_CURRENT;
+            now = plat_ticks();
+            if (at < last) break;
+            last = at;
+            if (now - t0 > TICK_HZ / 10) return 0;
+        }
+        if (n == 0) first = now;
+    }
+    return now == first ? 0 : (int) ((4u * 10u * TICK_HZ + (now - first) / 2) / (now - first));
 }
 
 /* ---- the fast screen ---- */

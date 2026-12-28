@@ -181,8 +181,8 @@ expect games "ROM selected: .*Mario3.nes.tns"
 run slow-fps portrait 760 "$START,$TO_SETTINGS,10400:RIGHT,10500:-,10700:RIGHT,10800:-,11000:ENTER,11100:-,11300:ESC,11400:-,11600:ESC,11700:-,16000:=s-fps,17000:HOME"
 
 # Fast forward (F, or tab): a press turns it on, the next off; Settings > More > FAST FORWARD (third: down twice
-# from VOLUME, enter, right twice) makes it Hold: on while held. Hold mode with F held from 15 s to 16.5 s plays
-# as Toggle mode with F pressed at 15 s and at 16.5 s; Hold mode with the two presses alone is another picture.
+# from VOLUME, enter, right twice) makes it Hold: on while held. Hold mode with F held from 15 s to 16.5 s runs
+# as many frames as Toggle mode with F pressed at 15 s and at 16.5 s; Hold mode with the two presses alone is another picture.
 # (Each run goes through the same menu at the same times: enter on the tile, then enter again (back to Toggle)
 # or left (Hold kept).)
 FF_MENU="9000:MENU,9100:-,9500:UP,9600:-,9800:LEFT,9900:-,10100:DOWN,10200:-,10400:DOWN,10500:-,10700:DOWN,10800:-,11000:ENTER,11100:-,11300:RIGHT,11400:-,11600:RIGHT,11700:-,11900:ENTER,12000:-"
@@ -192,10 +192,18 @@ run ff-hold landscape 300 "$START,$FF_MENU,12100:=ff-tile,12200:LEFT,12300:-,$FF
 expect ff-hold "devices: fast forward frames [1-9]"
 run ff-toggle landscape 300 "$START,$FF_MENU,12200:ENTER,12300:-,$FF_OUT,$FF_TAPS,19000:=ff-toggle,19500:HOME"
 expect ff-toggle "Fast forward on"
+# (what fast forward took is in the log)
+expect ff-toggle "Fast forward: [1-9][0-9]* frames ([1-9][0-9]* drawn) in [1-9][0-9]* ms, [1-9][0-9]* a second"
+expect ff-toggle "touchpad read [1-9][0-9]* times, 0.33 ms each"
 expect ff-toggle "Fast forward off"
 run ff-hold-taps landscape 300 "$START,$FF_MENU,12200:LEFT,12300:-,$FF_OUT,$FF_TAPS,19000:=ff-hold-taps,19500:HOME"
 grep -q "Fast forward on" $B/ff-hold-taps.out $B/calc-ff-hold-taps/zNesNspire_files/InfoNES.log && { echo "frontend: ff-hold-taps: a press toggled fast forward in Hold mode"; bad=1; }
-cmp -s $OUT/ff-hold.ppm $OUT/ff-toggle.ppm || { echo "frontend: fast forward: F held in Hold mode is not F pressed twice in Toggle mode"; bad=1; }
+# (by the log's count of frames, to one frame in 100: Toggle mode's messages take a little of the fake clock's time)
+ff_frames() { sed -n 's/^Fast forward: \([0-9]*\) frames.*/\1/p' $B/calc-$1/zNesNspire_files/InfoNES.log | tail -1; }
+hold=$(ff_frames ff-hold); toggle=$(ff_frames ff-toggle); taps=$(ff_frames ff-hold-taps)
+[ "${hold:-0}" -gt 100 ] && [ $(( (hold - ${toggle:-0}) * 100 )) -le $hold ] && [ $(( (${toggle:-0} - hold) * 100 )) -le $hold ] || {
+    echo "frontend: fast forward: F held in Hold mode ran ${hold:-no} frames, F pressed twice in Toggle mode ${toggle:-none}"; bad=1; }
+[ "${taps:-0}" -lt 40 ] || { echo "frontend: fast forward: in Hold mode two presses ran $taps frames"; bad=1; }
 cmp -s $OUT/ff-hold.ppm $OUT/ff-hold-taps.ppm && { echo "frontend: fast forward: in Hold mode two presses did what holding did"; bad=1; }
 
 # USB sound (fake_devices.c's pretend adapter). Mario with the adapter plugged in at 4 s: the chip's samples are

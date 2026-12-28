@@ -142,6 +142,31 @@ int main(void) {
   pacer_set_ff(&p, 0, r.now);
   CHECK_EQ(pacer_draw_next(&p), 1);
 
+  /* Fast forward draws a picture a period, to the nearest frame (half of one left out before or after it), whatever a
+   * frame costs and however uneven it is; the rest of the time goes to frames left out. (A CX's costs in ticks,
+   * measured: 311 drawn, 122 not. gpSP's rule drew every frame there: 95 pictures a second, and as many game frames.) */
+  {
+    static const struct { uint32_t drawn, skip; int least_fps; } cost[] = {
+      { 311, 122, 160 }, { 330, 138, 145 }, { 290, 122, 170 }, { 250, 90, 230 }, { 105, 45, 550 }, { 85, 35, 700 }, { 420, 250, 75 } };
+    for (unsigned i = 0; i < sizeof cost / sizeof cost[0]; ++i)
+      for (uint32_t uneven = 0; uneven <= 30; uneven += 10) {
+        uint32_t seed = 1;
+        pacer_init(&p, 0);
+        memset(&r, 0, sizeof r);
+        pacer_resync(&p, 0);
+        pacer_set_ff(&p, 1, 0);
+        while (r.now < 60 * TICK_HZ) {
+          seed = seed * 1103515245u + 12345u;
+          uint32_t percent = 100 - uneven + (seed >> 16) % (2 * uneven + 1);
+          run(&p, &r, 1, cost[i].drawn * percent / 100, cost[i].skip * percent / 100);
+        }
+        /* (3% for the uneven frames) */
+        CHECK(r.pictures >= (int)(60 * TICK_HZ * 97 / 100 / (PACER_FRAME_TICKS + cost[i].skip / 2)));
+        CHECK(r.pictures <= (int)(60 * TICK_HZ / 100 * 103 / (PACER_FRAME_TICKS - cost[i].skip / 2)));
+        CHECK(r.frames >= cost[i].least_fps * 60);
+      }
+  }
+
   /* Off with USB sound playing is automatic with a floor of 1 (the sound must not starve). */
   pacer_init(&p, 1);
   p.sound = 1;

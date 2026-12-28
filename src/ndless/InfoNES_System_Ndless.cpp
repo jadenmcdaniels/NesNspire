@@ -1321,16 +1321,49 @@ static DWORD nes_pad_of(bool keys, uint32_t buttons, bool turbo_on) {
   return v;
 }
 
+// Where fast forward's time goes, a game at a time, for the log: the frames drawn and left out (a frame's own work,
+// from one InfoNES_PadState to the next), and what is done between two frames (InfoNES_PadState itself)
+static struct {
+  uint32_t drawn, skipped, drawn_ticks, skipped_ticks, between_ticks;
+  uint32_t from;             // the end of the last InfoNES_PadState, if that was in fast forward
+  bool from_known;
+  plat_times_t hw, hw_from;  // the hardware's part of it (nes_platform.h)
+} ff_times;
+
+static unsigned ff_ms100(uint32_t ticks, uint32_t n) {   // hundredths of a millisecond, each
+  return n ? (unsigned)((uint64_t)ticks * 100000 / 32768 / n) : 0;
+}
+
+static void ff_times_log(void) {
+  uint32_t frames = ff_times.drawn + ff_times.skipped;
+  uint32_t ticks = ff_times.drawn_ticks + ff_times.skipped_ticks + ff_times.between_ticks;
+  if (!frames || !ticks)
+    return;
+  unsigned drawn = ff_ms100(ff_times.drawn_ticks, ff_times.drawn), wait = ff_ms100(ff_times.hw.lcd_wait, ff_times.drawn);
+  unsigned skipped = ff_ms100(ff_times.skipped_ticks, ff_times.skipped), between = ff_ms100(ff_times.between_ticks, frames);
+  unsigned pad = ff_ms100(ff_times.hw.pad_ticks, ff_times.hw.pad_reads);
+  int refresh = plat_refresh_rate10();
+  log_message("Fast forward: %u frames (%u drawn) in %u ms, %u a second",
+              (unsigned)frames, (unsigned)ff_times.drawn, (unsigned)((uint64_t)ticks * 1000 / 32768),
+              (unsigned)((uint64_t)frames * 32768 / ticks));
+  log_message("  a frame drawn %u.%02u ms (%u.%02u of it waiting for the LCD), left out %u.%02u ms, between two %u.%02u ms",
+              drawn / 100, drawn % 100, wait / 100, wait % 100, skipped / 100, skipped % 100, between / 100, between % 100);
+  log_message("  touchpad read %u times, %u.%02u ms each; LCD %d.%d refreshes a second", (unsigned)ff_times.hw.pad_reads,
+              pad / 100, pad % 100, refresh / 10, refresh % 10);
+}
+
 // Once a frame, at the vertical blank: the keys, what was asked for, and the wait for the frame's time
 void InfoNES_PadState(DWORD *pad1, DWORD *pad2, DWORD *system) {
   static uint32_t pads_old;
   DWORD pad1_val = 0, system_val = 0;
   bool leave = false;
+  uint32_t frame_end = plat_ticks();
+  bool ff_timed = ff_times.from_known && fast_forward && !captured && !capturing;   // (not the menu's time, nor a state's)
 
   // the frame's sound (InfoNES_SoundOutput put it into the mixer's ring just before) on to the USB adapter;
   // every frame, sound or not
   devices_frame_end();
-  plat_poll();
+  plat_poll_game(fast_forward);
   devices_poll(1);
   // the controllers: player 1's with the keypad, player 2's alone; the hotkeys (Settings > Keys: the menu, a save,
   // a load...) from the keypad and either controller
@@ -1428,6 +1461,12 @@ void InfoNES_PadState(DWORD *pad1, DWORD *pad2, DWORD *system) {
   nes_sound_listening = devices_sound_wanted() ? 1 : 0;
   pacer.sound = devices_sound_playing();
 
+  if (ff_timed) {
+    uint32_t spent = frame_end - ff_times.from;
+    if (frame_drawn) ff_times.drawn++, ff_times.drawn_ticks += spent;
+    else ff_times.skipped++, ff_times.skipped_ticks += spent;
+  }
+
   // the frame's time, and whether the next one is drawn
   uint32_t target = pacer_frame(&pacer, frame_drawn ? 1 : 0, plat_ticks());
   frame_drawn = false;
@@ -1438,6 +1477,17 @@ void InfoNES_PadState(DWORD *pad1, DWORD *pad2, DWORD *system) {
   devices_os_point(DEVICES_OSP_START);
   FrameSkip = 1;
   FrameCnt = (pacer_draw_next(&pacer) || capturing) ? 0 : 1;
+
+  uint32_t now = plat_ticks();
+  if (ff_timed) {
+    ff_times.between_ticks += now - frame_end;
+    ff_times.hw.lcd_wait += plat_times.lcd_wait - ff_times.hw_from.lcd_wait;
+    ff_times.hw.pad_ticks += plat_times.pad_ticks - ff_times.hw_from.pad_ticks;
+    ff_times.hw.pad_reads += plat_times.pad_reads - ff_times.hw_from.pad_reads;
+  }
+  ff_times.from = now;
+  ff_times.from_known = fast_forward;
+  ff_times.hw_from = plat_times;
 
   *pad1   = pad1_val;
   *pad2   = nes_pad_of(false, pad_p2, turbo_on);
@@ -2077,6 +2127,7 @@ int main(int argc, char *argv[]) {
       selected_rom_entry.chr_kb);
 
     pacer_init(&pacer, 0);
+    memset(&ff_times, 0, sizeof(ff_times));
     // the colours first: the cassette's reset already uses them
     apply_nes_palette(settings.palette ? NtscNesPalette : DefaultNesPalette);
     devices_drive_game_begin(rom_name);   // (the device layer notes whether the game comes from the USB drive)
@@ -2098,6 +2149,7 @@ int main(int argc, char *argv[]) {
       //Main Hoon Na!
       InfoNES_Main();
 
+      ff_times_log();
       devices_pause();
       save_sram();
       save_settings_if_changed();

@@ -127,8 +127,14 @@ int plat_timer_runs(void) { return 1; }
 uint32_t plat_time(void) { return 1765000000u + vt / TICK_HZ; }
 uint32_t plat_cpu_mhz(void) { return 0; }
 
-void plat_poll(void)
+plat_times_t plat_times;
+int plat_refresh_rate10(void) { return 600; }
+void plat_poll(void) { plat_poll_game(0); }
+void plat_poll_game(int fast)
 {
+  /* the touchpad's reads as nes_platform.cpp has them: 60 a second at most in fast forward */
+  static uint32_t read_at;
+  if (!fast || vt - read_at >= TICK_HZ / 60) { read_at = vt; plat_times.pad_reads++; plat_times.pad_ticks += 11; }
   vt += 3 + cost_drawn / 3;   /* a game frame's work without its picture (the menu polls too: it waits anyway) */
   memcpy(keys_old, keys_now, sizeof keys_now);
   script_run(1);

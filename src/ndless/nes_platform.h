@@ -25,6 +25,11 @@ uint32_t plat_ticks(void);
 void     plat_wait_until(uint32_t tick);
 int      plat_timer_runs(void);
 uint32_t plat_time(void);            /* seconds since 1970 */
+/* What the hardware took since the program started, in ticks, for the log: waits for the LCD to leave a buffer, and
+ * the touchpad's reads. The LCD's refreshes a second x 10, timed over four of them (about 70 ms); 0: not known. */
+typedef struct { uint32_t lcd_wait, pad_ticks, pad_reads; } plat_times_t;
+extern plat_times_t plat_times;
+int      plat_refresh_rate10(void);
 /* For the device layer (dev/dev_host.c): the timer as the OS had it (its raised interrupt cleared), once: after it
  * the ticks move only by waiting; the timer's kind and words as a line for the logs; six words of its block
  * (read only); the real-time clock's seconds; any key, the touchpad or On down right now. */
@@ -60,6 +65,10 @@ uint32_t plat_cpu_mhz(void);         /* from the clock registers; 0 if not known
 #define PK_6      36
 #define PK_8      103
 void plat_poll(void);
+/* A game frame's poll. The touchpad is an I2C read of 11 bytes through the OS, slow next to a frame: in fast
+ * forward it is read 60 times a second, as in normal play, and its last arrows kept in between (gpSP
+ * nspire_input.c OUT-04); the keypad's own keys every frame. */
+void plat_poll_game(int fast);
 int  plat_key_down(int key);
 int  plat_key_pressed(int key);      /* went down at the last poll */
 

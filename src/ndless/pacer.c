@@ -43,12 +43,14 @@ static int floor_of(const pacer_t *p)
     return p->floor < 1 ? 1 : p->floor > PACER_FLOOR_MAX ? PACER_FLOOR_MAX : p->floor;
 }
 
-/* gpSP fast_forward_draw: a slot each period (manual N: each N periods, and never sooner than its pattern; gpSP
- * draws such a picture a period ahead of its slot to flip it there, which needs its LCD lock). A frame is drawn when
- * skipping it would make the next picture late for its slot (the next frame, after this one's time as a skipped
- * frame, ends after the slot less FF_MARGIN, by the measured costs with twice their spread and the late margin to
- * spare); every frame when a drawn one takes a period. Rule 3 (automatic): a picture that would come gives way when
- * the game is LATE_SKIP behind its clock at full speed, at most the floor in a row. */
+/* gpSP fast_forward_draw: a slot each period (manual N: each N periods, and never sooner than its pattern). gpSP draws
+ * a frame when leaving it out would make the next picture late for its slot, and has the LCD wait for a picture that
+ * comes early. Here nothing waits, and where a frame takes long against a period (a CX: 9 ms drawn, 4 not) that rule
+ * drew every frame: 95 pictures a second to an LCD that shows 56, and 93 game frames a second in every game. So the
+ * frame drawn is the one that ends nearest its slot, before or after it: this one, unless the next one would (a frame
+ * left out, then a drawn one, by the measured costs). Every frame when a drawn one takes a period. Rule 3
+ * (automatic): a picture that would come gives way when the game is LATE_SKIP behind its clock at full speed, at most
+ * the floor in a row. */
 static int ff_draw(const pacer_t *p, uint32_t now, int autom)
 {
     int cycle = p->manual >= 2 ? p->manual : 1, draw;
@@ -58,9 +60,8 @@ static int ff_draw(const pacer_t *p, uint32_t now, int autom)
     else {
         /* a skipped frame's cost: measured, else half a drawn one (gpSP: the drawn one less twice the picture's) */
         uint32_t skip = p->cost_skip ? p->cost_skip >> 8 : drawn / 2;
-        uint32_t t = now + skip + drawn + (p->spread >> 7) + (p->ff_late_margin >> 8);
-        if (drawn + PACER_FF_MARGIN >= PACER_FRAME_TICKS) t += p->spread >> 8;
-        draw = (int32_t) (t - (p->ff_slot - PACER_FF_MARGIN)) > 0;
+        uint32_t t = now + drawn + skip / 2 + (p->ff_late_margin >> 8);
+        draw = (int32_t) (t - p->ff_slot) >= 0;
     }
     if (draw && autom && p->late >= (int32_t) PACER_LATE_SKIP && p->skipped < floor_of(p)) draw = 0;
     return draw;
