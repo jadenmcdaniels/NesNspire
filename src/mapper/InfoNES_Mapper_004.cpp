@@ -360,3 +360,45 @@ MAP_FAST void Map4_Set_PPU_Banks()
     }
   }    
 }
+
+/*-------------------------------------------------------------------*/
+/*  Mapper 4 Registers from the Banks ( InfoNES_MapperFromBanks() )  */
+/*-------------------------------------------------------------------*/
+void Map4_FromBanks()
+{
+  /* $8000's two swap bits: as the running game set them, unless the banks
+     could not be in place like that. ( A game writes $8000 before each bank
+     it switches: the other bits are right by then. ) */
+  BYTE byRegs = Map4_Regs[ 0 ];
+
+  if ( ( Map4_Prg_Swap() ? ROMBANK0 : ROMBANK2 ) != ROMLASTPAGE( 1 ) )
+    byRegs ^= 0x40;
+  Map4_Prg0 = (DWORD)( ( ( byRegs & 0x40 ) ? ROMBANK2 : ROMBANK0 ) - ROM ) >> 13;
+  Map4_Prg1 = (DWORD)( ROMBANK1 - ROM ) >> 13;
+
+  if ( NesHeader.byVRomSize > 0 )
+  {
+    DWORD adw[ 8 ];
+    BYTE abyPair[ 4 ];   /* two 1K banks that can be one 2K bank */
+    int nTwo;
+
+    for ( int nPage = 0; nPage < 8; ++nPage )
+      adw[ nPage ] = (DWORD)( PPUBANK[ nPage ] - VROM ) >> 10;
+    for ( int n = 0; n < 4; ++n )
+      abyPair[ n ] = !( adw[ n * 2 ] & 1 ) && adw[ n * 2 + 1 ] == adw[ n * 2 ] + 1;
+
+    nTwo = ( byRegs & 0x80 ) ? 4 : 0;
+    if ( !( abyPair[ nTwo / 2 ] && abyPair[ nTwo / 2 + 1 ] ) )
+    {
+      byRegs ^= 0x80;
+      nTwo ^= 4;
+    }
+    Map4_Chr01 = adw[ nTwo + 0 ];
+    Map4_Chr23 = adw[ nTwo + 2 ];
+    Map4_Chr4  = adw[ ( nTwo ^ 4 ) + 0 ];
+    Map4_Chr5  = adw[ ( nTwo ^ 4 ) + 1 ];
+    Map4_Chr6  = adw[ ( nTwo ^ 4 ) + 2 ];
+    Map4_Chr7  = adw[ ( nTwo ^ 4 ) + 3 ];
+  }
+  Map4_Regs[ 0 ] = byRegs;
+}

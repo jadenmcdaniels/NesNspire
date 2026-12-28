@@ -362,3 +362,49 @@ void Map1_Write( WORD wAddr, BYTE byData )
       break;
   }
 }
+
+/*-------------------------------------------------------------------*/
+/*  Mapper 1 Registers from the Banks ( InfoNES_MapperFromBanks() )  */
+/*-------------------------------------------------------------------*/
+void Map1_FromBanks()
+{
+  DWORD adwRom[ 4 ];
+  BYTE byMode = Map1_Regs[ 0 ] & 0x1c;
+
+  for ( int nPage = 0; nPage < 4; ++nPage )
+    adwRom[ nPage ] = (DWORD)( ROMBANK[ nPage ] - ROM ) >> 13;
+  Map1_256K_base = adwRom[ 0 ] >> 5;
+  Map1_bank1 = adwRom[ 0 ] & 31;
+  Map1_bank2 = adwRom[ 1 ] & 31;
+  Map1_bank3 = adwRom[ 2 ] & 31;
+  Map1_bank4 = adwRom[ 3 ] & 31;
+
+  /* $8000 bits 2-3: which 16K half stays, or 32K at once. As the running
+     game set it, unless the banks could not be in place like that. */
+  int bLast = Map1_bank3 == ( Map1_HI1 & 31 ), bFirst = Map1_bank1 == 0;
+  int nPrg = byMode & 0x0c;
+  if ( nPrg == 0x0c ? !bLast : nPrg == 0x08 ? !bFirst : Map1_bank3 != Map1_bank1 + 2 )
+    byMode = ( byMode & 0x10 ) | ( bLast ? 0x0c : bFirst ? 0x08 : 0x00 );
+
+  /* Bit 4: the pattern tables 4K at a time */
+  if ( NesHeader.byVRomSize )
+  {
+    DWORD dwLow  = (DWORD)( PPUBANK[ 0 ] - VROM ) >> 12;
+    DWORD dwHigh = (DWORD)( PPUBANK[ 4 ] - VROM ) >> 12;
+    if ( ( dwLow & 1 ) || dwHigh != dwLow + 1 )
+      byMode |= 0x10;
+    Map1_Regs[ 1 ] = (BYTE)( dwLow & 0x1f );
+    Map1_Regs[ 2 ] = (BYTE)( dwHigh & 0x1f );
+  }
+
+  /* Bits 0-1: the mirroring, from where the name tables are */
+  if ( PPUBANK[ NAME_TABLE0 ] == PPUBANK[ NAME_TABLE3 ] )
+    byMode |= ( PPUBANK[ NAME_TABLE0 ] == VRAMPAGE( 0 ) ) ? 0x00 : 0x01;
+  else
+    byMode |= ( PPUBANK[ NAME_TABLE0 ] == PPUBANK[ NAME_TABLE1 ] ) ? 0x03 : 0x02;
+
+  Map1_Regs[ 0 ] = byMode;
+  Map1_Regs[ 3 ] = (BYTE)( ( ( byMode & 0x0c ) == 0x08 ? Map1_bank3 : Map1_bank1 ) >> 1 );
+  Map1_Cnt = 0;
+  Map1_Latch = 0;
+}

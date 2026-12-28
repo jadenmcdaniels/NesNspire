@@ -132,6 +132,29 @@ struct MapperTable_tag
 extern struct MapperTable_tag MapperTable[];
 
 /*-------------------------------------------------------------------*/
+/*  The mapper's variables as a state file keeps them ( NES_State.cpp;*/
+/*  the top of InfoNES_Mapper.cpp says how they are cut up )         */
+/*-------------------------------------------------------------------*/
+
+struct MapperSection_tag
+{
+  WORD wId;               /* the mapper's number, 256 and on: what they share */
+  WORD wVersion;
+  BYTE *pbyMark;          /* the section starts behind its mark and ends at the next one's */
+  DWORD dwMarkBytes;
+  DWORD dwV2;             /* where it started in version 2 of the files, 0: nowhere */
+};
+
+extern const struct MapperSection_tag MapperSections[];
+extern const int nMapperSections;
+extern BYTE MapperStateBegin[];
+extern BYTE MapperStateEnd[];
+
+/* The mapper's registers from the banks that are switched in ( after a
+   save of NesNspire 1.1, which has only those ) */
+void InfoNES_MapperFromBanks();
+
+/*-------------------------------------------------------------------*/
 /*  Function prototypes                                              */
 /*-------------------------------------------------------------------*/
 
@@ -148,6 +171,7 @@ void Map0_RenderScreen( BYTE byMode );
 void Map1_Init();
 void Map1_Write( WORD wAddr, BYTE byData );
 void Map1_set_ROM_banks();
+void Map1_FromBanks();
 
 void Map2_Init();
 void Map2_Write( WORD wAddr, BYTE byData );
@@ -160,6 +184,7 @@ void Map4_Write( WORD wAddr, BYTE byData );
 void Map4_HSync();
 void Map4_Set_CPU_Banks();
 void Map4_Set_PPU_Banks();
+void Map4_FromBanks();
 
 void Map5_Init();
 void Map5_Write( WORD wAddr, BYTE byData );
@@ -169,6 +194,7 @@ BYTE Map5_ReadApu( WORD wAddr );
 void Map5_HSync();
 void Map5_RenderScreen( BYTE byMode );
 void Map5_Sync_Prg_Banks( void );
+void Map5_FromBanks();
 
 void Map6_Init();
 void Map6_Write( WORD wAddr, BYTE byData );
@@ -184,10 +210,12 @@ void Map8_Write( WORD wAddr, BYTE byData );
 void Map9_Init();
 void Map9_Write( WORD wAddr, BYTE byData );
 void Map9_PPU( WORD wAddr );
+void Map9_FromBanks();
 
 void Map10_Init();
 void Map10_Write( WORD wAddr, BYTE byData );
 void Map10_PPU( WORD wAddr );
+void Map10_FromBanks();
 
 void Map11_Init();
 void Map11_Write( WORD wAddr, BYTE byData );

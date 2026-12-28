@@ -19,6 +19,7 @@ apu() { make -s -f tests/Makefile build/host/apu-test && build/host/apu-test && 
 run unit        tests/unit/run.sh
 run check       tests/check.sh
 run state       tests/state.sh
+run v11         tests/v11.sh
 run apu         apu
 run cpu_diff    tests/cpu_diff.sh
 run rowcache    tests/rowcache.sh

@@ -584,3 +584,30 @@ void Map5_Sync_Prg_Banks( void )
       break;
   }
 }
+
+/*-------------------------------------------------------------------*/
+/*  Mapper 5 Registers from the Banks ( InfoNES_MapperFromBanks() )  */
+/*-------------------------------------------------------------------*/
+void Map5_FromBanks()
+{
+  /* In the bank sizes the running game set. The program banks, as ROM: */
+  DWORD adw[ 4 ];
+
+  for ( int nPage = 0; nPage < 4; ++nPage )
+    adw[ nPage ] = ( (DWORD)( ROMBANK[ nPage ] - ROM ) >> 13 ) | 0x80;
+  Map5_Prg_Reg[ 4 ] = (BYTE)adw[ 0 ];
+  Map5_Prg_Reg[ 5 ] = (BYTE)( Map5_Prg_Size == 3 ? adw[ 1 ] : adw[ 0 ] );
+  Map5_Prg_Reg[ 6 ] = (BYTE)adw[ 2 ];
+  Map5_Prg_Reg[ 7 ] = (BYTE)( Map5_Prg_Size >= 2 ? adw[ 3 ] : Map5_Prg_Size == 1 ? adw[ 2 ] : adw[ 0 ] );
+  Map5_Wram_Reg[ 4 ] = Map5_Wram_Reg[ 5 ] = Map5_Wram_Reg[ 6 ] = 0xff;
+
+  /* The pattern banks in place are the sprites', drawn last on each
+     scanline; the background's are not known */
+  if ( NesHeader.byVRomSize )
+  {
+    int nShift = 3 - ( Map5_Chr_Size & 3 );
+    for ( int nPage = 0; nPage < 8; ++nPage )
+      if ( ( ( nPage + 1 ) & ( ( 1 << nShift ) - 1 ) ) == 0 )
+        Map5_Chr_Reg[ nPage ][ 0 ] = (BYTE)( ( PPUBANK[ nPage ] - VROM ) >> 10 >> nShift );
+  }
+}

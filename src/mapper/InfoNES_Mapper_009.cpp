@@ -232,3 +232,15 @@ NES_HOT_IN( mapper ) MAP_FAST void Map9_PPU( WORD wAddr )
       break;
   }
 }
+
+/*-------------------------------------------------------------------*/
+/*  Mapper 9 Registers from the Banks ( InfoNES_MapperFromBanks() )  */
+/*-------------------------------------------------------------------*/
+void Map9_FromBanks()
+{
+  /* Each latch switches between two banks, and only one of them is in place.
+     The first latch is the sprites': both are that one until the game sets
+     them. The background's stay as the running game had them. */
+  if ( NesHeader.byVRomSize )
+    latch1.lo_bank = latch1.hi_bank = (BYTE)( ( PPUBANK[ 0 ] - VROM ) >> 10 );
+}
